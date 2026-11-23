@@ -1,3 +1,4 @@
+import { useAuth } from '../../context/AuthContext'
 import OrderManageModal from '../../components/OrderManageModal'
 import { recordDeliveryConfirmation, orderUpdateError, type DeliveryConfirmation } from '../../services/adminOrderService'
 import OrderStatusConfirmation from '../../components/OrderStatusConfirmation'
@@ -26,11 +27,7 @@ const PAYMENT_STATUS_TABS = [
   { value: 'refunded', label: 'Refunded' },
 ] as const
 
-const ORDER_ACTION_LABELS: Record<string, string> = {
-  processing: 'Process',
-  shipped: 'Dispatch',
-  delivered: 'Deliver',
-}
+
 
 function compareCreatedAt(left?: string | null, right?: string | null): number {
   const leftTime = left ? new Date(left).getTime() : Number.NaN
@@ -43,14 +40,11 @@ function compareCreatedAt(left?: string | null, right?: string | null): number {
   return leftTime - rightTime
 }
 
-function nextOrderStatus(order: AdminOrder) {
-  if (order.status === 'pending' || order.status === 'paid') return 'processing'
-  if (order.status === 'processing') return 'shipped'
-  if (order.status === 'shipped') return 'delivered'
-  return null
-}
+
 
 function OrderManagementLive() {
+  const { user } = useAuth()
+  const canRefund = user?.role === 'admin'
   const [searchTerm, setSearchTerm] = useState('')
   const [selectedStatus, setSelectedStatus] = useState('all')
   const [paymentStatus, setPaymentStatus] = useState('all')
@@ -158,7 +152,7 @@ function OrderManagementLive() {
   }
 
   const confirmRefund = async () => {
-    if (!refundTarget) return
+    if (!refundTarget || !canRefund) return
     if (!refundNote.trim()) {
       setRefundReasonError(true)
       return
@@ -400,22 +394,13 @@ function OrderManagementLive() {
                       <div className="action-buttons">
                         <button className="btn-sm btn--outline" type="button" onClick={() => openOrderModal(order)}>Manage</button>
                         <Link className="btn-sm btn--outline" to={`/admin/orders/${order.id}`}>View</Link>
-                        {nextOrderStatus(order) && (
-                          <button
-                            className="btn-sm btn--primary"
-                            type="button"
-                            disabled={actionLoading === order.id}
-                            onClick={() => { setError(''); setConfirmPending({ order, status: nextOrderStatus(order) as string, label: 'Confirm order status' }) }}
-                          >
-                            {ORDER_ACTION_LABELS[nextOrderStatus(order) as string]}
-                          </button>
-                        )}
+
                         {!['cancelled', 'refunded', 'delivered'].includes(order.status) && (
                           <button className="btn-sm btn--danger" type="button" disabled={actionLoading === order.id} onClick={() => setConfirmPending({ order, status: 'cancelled', label: 'Cancel Order' })}>
                             Cancel
                           </button>
                         )}
-                        {order.payment_status === 'paid' && order.status !== 'refunded' && (
+                        {canRefund && order.payment_status === 'paid' && order.status !== 'refunded' && (
                           <button className="btn-sm btn--outline" type="button" disabled={actionLoading === order.id} onClick={() => setRefundTarget(order)}>
                             Record external refund
                           </button>
@@ -468,7 +453,7 @@ function OrderManagementLive() {
 
       {confirmPending && <OrderStatusConfirmation orderNumber={confirmPending.order.order_number} status={formatStatus(confirmPending.status)} busy={actionLoading === confirmPending.order.id} error={error} onClose={() => setConfirmPending(null)} onConfirm={(delivery) => { void updateStatus(confirmPending.order, confirmPending.status, '', delivery).then(saved => { if (saved) setConfirmPending(null) }) }} />}
 
-      {refundTarget && (
+      {canRefund && refundTarget && (
         <div className="modal-overlay" onClick={() => { setRefundTarget(null); setRefundReasonError(false) }}>
           <Dialog onClose={() => { setRefundTarget(null); setRefundReasonError(false) }} className="modal refund-modal" role="dialog" aria-modal="true" aria-labelledby="refund-modal-title" onClick={(event) => event.stopPropagation()}>
             <div className="modal__header">

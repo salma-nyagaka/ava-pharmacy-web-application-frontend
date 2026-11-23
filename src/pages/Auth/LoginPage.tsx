@@ -1,8 +1,8 @@
 import { STAFF_DASHBOARDS } from '../../utils/roleNavigation'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { TurnstileChallenge } from '../../components/Security/TurnstileChallenge'
-import { useAuth } from '../../context/AuthContext'
+import { useAuth, type LoginChallenge } from '../../context/AuthContext'
 import { buildBotPayload, isBotChallengeEnabled } from '../../services/botProtectionService'
 import favicon from '../../assets/images/logos/favicon.png'
 import '../../styles/pages/AuthPage.css'
@@ -20,7 +20,7 @@ function getPostLoginPath(role: string, redirect: string) {
 }
 
 function LoginPage() {
-  const { login, isLoggedIn, user } = useAuth()
+  const { login, verifyLoginOTP, isLoggedIn, user } = useAuth()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const redirect = searchParams.get('redirect') ?? ''
@@ -37,6 +37,32 @@ function LoginPage() {
   const [challengeResetKey, setChallengeResetKey] = useState(0)
   const [serverRequiresChallenge, setServerRequiresChallenge] = useState(false)
   const challengeRequired = isBotChallengeEnabled() || serverRequiresChallenge
+
+  const [otp, setOtp] = useState<LoginChallenge | null>(null)
+  const [code, setCode] = useState('')
+  const [resendNotice, setResendNotice] = useState('')
+  const [expiresAt, setExpiresAt] = useState(0)
+  const [resendAt, setResendAt] = useState(0)
+  const [now, setNow] = useState(Date.now())
+
+  useEffect(() => {
+    if (!otp) return
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [otp])
+
+  const beginOTP = (challenge: LoginChallenge) => {
+    const started = Date.now()
+    setOtp(challenge)
+    setCode('')
+    setNow(started)
+    setExpiresAt(started + challenge.expires_in * 1000)
+    setResendAt(started + challenge.resend_after * 1000)
+    setChallengeToken('')
+    setChallengeResetKey((key) => key + 1)
+  }
+  const resendSeconds = Math.max(0, Math.ceil((resendAt - now) / 1000))
+  const expirySeconds = Math.max(0, Math.ceil((expiresAt - now) / 1000))
 
   if (isLoggedIn && user) {
     return <Navigate to={getPostLoginPath(user.role, redirect)} replace />
@@ -64,7 +90,12 @@ function LoginPage() {
     try {
       const loggedInUser = await login(email.trim().toLowerCase(), password, buildBotPayload(website, challengeToken))
 
-      navigate(getPostLoginPath(loggedInUser.role, redirect), { replace: true })
+      if ('otp_required' in loggedInUser) {
+        beginOTP(loggedInUser)
+      } else {
+        setPassword('')
+        navigate(getPostLoginPath(loggedInUser.role, redirect), { replace: true })
+      }
     } catch (err: unknown) {
       setChallengeToken('')
       setChallengeResetKey((key) => key + 1)
@@ -91,6 +122,77 @@ function LoginPage() {
       } else {
         setError(axiosErr?.response?.data?.error?.message ?? 'Invalid email or password.')
       }
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const otpError = (err: unknown, fallback = 'Unable to verify your code. Please try again.') => {
+    const data = (err as { response?: { data?: { detail?: string; error?: { message?: string } } } })?.response?.data
+    return data?.error?.message ?? data?.detail ?? fallback
+  }
+
+  const handleVerify = async (event: React.FormEvent) => {
+    event.preventDefault()
+    if (!otp || loading) return
+    if (!/^[0-9]{6}$/.test(code)) {
+      setError('Enter the six-digit verification code.')
+      return
+    }
+    setError('')
+    setLoading(true)
+    try {
+      const loggedInUser = await verifyLoginOTP(otp.challenge_id, code)
+      setPassword('')
+      setCode('')
+      navigate(getPostLoginPath(loggedInUser.role, redirect), { replace: true })
+    } catch (err) {
+      setError(otpError(err))
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleResend = async (byEmail = false) => {
+    if (!otp || loading || resendSeconds > 0) return
+    // Reuse the credential step, with a fresh CAPTCHA when configured.
+    setError('')
+    setResendNotice('')
+    if (challengeRequired && !challengeToken) {
+      setError('Complete the security verification to resend your code.')
+      return
+    }
+    setLoading(true)
+    try {
+      const result = await login(email.trim().toLowerCase(), password, {
+        ...buildBotPayload(website, challengeToken),
+        ...(byEmail || otp.delivery_channel === 'email' ? { email_fallback_challenge_id: otp.challenge_id } : {}),
+      })
+      if ('otp_required' in result) {
+        beginOTP(result)
+        setResendNotice(result.delivery_channel === 'both'
+          ? 'A new code was sent to your email and phone. Use the latest code you receive.'
+          : result.delivery_channel === 'sms'
+          ? 'A new text was requested. Use the latest code you receive.'
+          : 'A new email was requested. Use the latest code you receive.')
+      } else {
+        setPassword('')
+        navigate(getPostLoginPath(result.role, redirect), { replace: true })
+      }
+    } catch (err) {
+      const response = (err as { response?: { status?: number; headers?: Record<string, string> } }).response
+      if (response?.status === 429) {
+        const retryAfter = Number(response.headers?.['retry-after'])
+        const started = Date.now()
+        setNow(started)
+        setResendAt(started + (Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : 60) * 1000)
+      }
+      setError(otpError(err, 'Unable to request a new code. Please try again.'))
+      if (JSON.stringify((err as { response?: { data?: unknown } })?.response?.data ?? {}).includes('BOT_CHALLENGE_REQUIRED')) {
+        setServerRequiresChallenge(true)
+      }
+      setChallengeToken('')
+      setChallengeResetKey((key) => key + 1)
     } finally {
       setLoading(false)
     }
@@ -141,12 +243,12 @@ function LoginPage() {
             </div>
             <div className="login-brand__stat-divider" />
             <div className="login-brand__stat">
-              <strong>200+</strong>
-              <span>Lab tests</span>
+              <strong>Lab</strong>
+              <span>Test booking</span>
             </div>
             <div className="login-brand__stat-divider" />
             <div className="login-brand__stat">
-              <strong>Help</strong>
+              <strong>Online</strong>
               <span>Support</span>
             </div>
           </div>
@@ -155,12 +257,62 @@ function LoginPage() {
 
       {/* Right form panel */}
       <div className="login-form-panel">
-        <div className="login-form-inner">
+        <div className={otp ? "login-form-inner login-otp" : "login-form-inner"}>
           <div className="login-form-header">
-            <h2 className="login-form-header__title">Welcome back</h2>
-            <p className="login-form-header__sub">Sign in to your AVA Health account</p>
+            <h2 className="login-form-header__title">{otp ? (otp.delivery_channel === 'both' ? 'Check your email and phone' : otp.delivery_channel === 'sms' ? 'Check your phone' : 'Check your email') : 'Welcome back'}</h2>
+            <p className="login-form-header__sub">{otp ? `Enter the code sent to ${otp.delivery_channel === 'both' ? `${otp.email_hint} and ${otp.phone_hint}` : otp.delivery_channel === 'sms' ? otp.phone_hint : otp.email_hint}` : 'Sign in to your AVA Health account'}</p>
           </div>
 
+          {otp ? (
+            <form className="login-form login-otp__form" onSubmit={handleVerify} noValidate>
+              <div className="login-field">
+                <label htmlFor="login-otp">Verification code</label>
+                <div className="login-field__input-wrap">
+                  <input id="login-otp" type="text" inputMode="numeric" autoComplete="one-time-code"
+                    autoFocus maxLength={6} pattern="[0-9]{6}" value={code}
+                    onChange={(event) => { setCode(event.target.value.replace(/[^0-9]/g, '').slice(0, 6)); setError('') }}
+                    aria-describedby="login-otp-status" aria-invalid={Boolean(error)} disabled={loading}
+                    placeholder="Enter six-digit code" />
+                </div>
+              </div>
+              <p id="login-otp-status" className="login-otp__expiry">
+                {expirySeconds > 0 ? `Code expires in ${Math.floor(expirySeconds / 60)}:${String(expirySeconds % 60).padStart(2, '0')}.` : 'Your code has expired. Request a new code.'}
+              </p>
+              {error && <div className="login-error" role="alert">{error}</div>}
+              {resendNotice && <p className="login-otp__notice" role="status">{resendNotice}</p>}
+              <button type="submit" className="login-submit" disabled={loading || code.length !== 6 || expirySeconds === 0}>
+                {loading ? 'Please wait…' : 'Verify and sign in'}
+              </button>
+              <div className="login-otp__resend" role="group" aria-label="Request another verification code">
+                <p className="login-otp__resend-title">Didn’t get a code?</p>
+                {challengeRequired && (
+                  <div className="login-otp__security" aria-label="Security check">
+                    <span className="login-captcha__label">Security check for resending</span>
+                    <TurnstileChallenge action="login" onToken={setChallengeToken} resetKey={challengeResetKey} />
+                  </div>
+                )}
+                <div className="login-otp__options">
+                  <button type="button" className="login-otp__action" onClick={() => handleResend()}
+                    disabled={loading || resendSeconds > 0}>
+                    {resendSeconds > 0 ? `Resend code in ${resendSeconds}s` : 'Resend code'}
+                  </button>
+                  {otp.delivery_channel === 'sms' && (
+                    <button type="button" className="login-otp__action" onClick={() => handleResend(true)}
+                      disabled={loading || resendSeconds > 0}>
+                      Email me a code instead
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div className="login-otp__footer">
+                <button type="button" className="login-otp__action" disabled={loading} onClick={() => {
+                  setOtp(null); setCode(''); setResendNotice(''); setPassword(''); setError(''); setFieldErrors({})
+                  setChallengeToken(''); setChallengeResetKey((key) => key + 1)
+                }}>Back to sign in</button>
+                <Link className="login-otp__action" to="/contact">Contact support</Link>
+              </div>
+            </form>
+          ) : (
           <form className="login-form" onSubmit={handleSubmit} noValidate>
             <input
               type="text"
@@ -279,11 +431,12 @@ function LoginPage() {
               Create an account
             </Link>
           </form>
+          )}
 
-          <p className="login-professional">
+          {!otp && <p className="login-professional">
             Are you a medical professional?{' '}
             <Link to="/professional/register">Join AVA Health</Link>
-          </p>
+          </p>}
         </div>
       </div>
     </div>

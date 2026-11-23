@@ -1,15 +1,10 @@
 import Dialog from '../../components/Dialog/Dialog'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { useAuth } from '../../context/AuthContext'
 import '../../styles/pages/LabServicesPage.css'
 import {
-  CreateLabRequestPayload,
-  LabPriority,
   LabRequest,
-  LabResultDeliveryMethod,
   LabTest,
-  createLabRequest,
   fetchLabTests,
   fetchMyLabRequests,
 } from '../../services/labService'
@@ -46,8 +41,8 @@ const FLOW_STEPS = [
         <path fillRule="evenodd" d="M6 2a1 1 0 00-1 1v1H4a2 2 0 00-2 2v10a2 2 0 002 2h12a2 2 0 002-2V6a2 2 0 00-2-2h-1V3a1 1 0 10-2 0v1H7V3a1 1 0 00-1-1zm0 5a1 1 0 000 2h8a1 1 0 100-2H6z" clipRule="evenodd" />
       </svg>
     ),
-    title: 'Request & schedule',
-    desc: 'Choose your test and submit a preferred collection time.',
+    title: 'Consult your clinician',
+    desc: 'Your doctor or paediatrician orders the test and selects a lab partner.',
   },
   {
     icon: (
@@ -56,7 +51,7 @@ const FLOW_STEPS = [
       </svg>
     ),
     title: 'Sample collection',
-    desc: 'The lab team prepares your walk-in or home collection request.',
+    desc: 'The partner assigns a laboratory and technician for your sample.',
   },
   {
     icon: (
@@ -79,38 +74,16 @@ const FLOW_STEPS = [
 ]
 
 function LabServicesPage() {
-  const { user } = useAuth()
   const testsRef = useRef<HTMLDivElement | null>(null)
 
   const [tests, setTests] = useState<LabTest[]>([])
   const [requests, setRequests] = useState<LabRequest[]>([])
   const [searchTerm, setSearchTerm] = useState('')
   const [category, setCategory] = useState('all')
+  const [testPage, setTestPage] = useState(1)
   const [selectedTest, setSelectedTest] = useState<LabTest | null>(null)
-  const [bookingMode, setBookingMode] = useState<'view' | 'book'>('view')
-  const [patientName, setPatientName] = useState(user?.name ?? '')
-  const [patientPhone, setPatientPhone] = useState(user?.phone ?? '')
-  const [patientEmail, setPatientEmail] = useState(user?.email ?? '')
-  const [collection, setCollection] = useState<'walk_in' | 'collection'>('collection')
-  const [collectionAddress, setCollectionAddress] = useState('')
-  const [collectionInstructions, setCollectionInstructions] = useState('')
-  const [resultDelivery, setResultDelivery] = useState<LabResultDeliveryMethod>('digital')
-  const [resultPickupLocation, setResultPickupLocation] = useState('')
-  const [schedule, setSchedule] = useState('')
-  const [orderingDoctor, setOrderingDoctor] = useState('')
-  const [priority, setPriority] = useState<LabPriority>('routine')
-  const [notes, setNotes] = useState('')
-  const [bookingError, setBookingError] = useState('')
   const [pageError, setPageError] = useState('')
-  const [successMessage, setSuccessMessage] = useState('')
   const [isLoading, setIsLoading] = useState(true)
-  const [isBooking, setIsBooking] = useState(false)
-
-  useEffect(() => {
-    setPatientName(user?.name ?? '')
-    setPatientPhone(user?.phone ?? '')
-    setPatientEmail(user?.email ?? '')
-  }, [user?.email, user?.name, user?.phone])
 
   useEffect(() => {
     let isMounted = true
@@ -156,76 +129,20 @@ function LabServicesPage() {
       return matchesCategory && queryMatch
     })
   }, [tests, searchTerm, category])
+  useEffect(() => { setTestPage(1) }, [searchTerm, category])
+  const testPageCount = Math.max(1, Math.ceil(filteredTests.length / 12))
+  const currentTestPage = Math.min(testPage, testPageCount)
+  const pagedTests = filteredTests.slice((currentTestPage - 1) * 12, currentTestPage * 12)
+
 
   const stats = useMemo(() => ({
     total: requests.length,
-    active: requests.filter((item) => ['awaiting_sample', 'sample_collected', 'processing'].includes(item.status)).length,
+    active: requests.filter((item) => ['awaiting_sample', 'sample_collected', 'samples_sent', 'sample_received', 'processing'].includes(item.status)).length,
     ready: requests.filter((item) => item.status === 'result_ready').length,
     completed: requests.filter((item) => item.status === 'completed').length,
   }), [requests])
 
-  const resetBookingForm = () => {
-    setCollection('collection')
-    setCollectionAddress('')
-    setCollectionInstructions('')
-    setResultDelivery('digital')
-    setResultPickupLocation('')
-    setSchedule('')
-    setOrderingDoctor('')
-    setPriority('routine')
-    setNotes('')
-    setBookingError('')
-  }
-
-  const closeModal = () => {
-    setSelectedTest(null)
-    setBookingMode('view')
-    resetBookingForm()
-  }
-
-  const handleRequest = async () => {
-    if (!selectedTest) return
-    if (!patientName.trim() || !patientPhone.trim() || !schedule.trim()) {
-      setBookingError('Patient name, phone, and preferred time are required.')
-      return
-    }
-    if (collection === 'collection' && !collectionAddress.trim()) {
-      setBookingError('Enter the address where the sample should be collected.')
-      return
-    }
-    if (resultDelivery === 'physical_pickup' && !resultPickupLocation.trim()) {
-      setBookingError('Enter the location where you would like to collect the physical result.')
-      return
-    }
-
-    setIsBooking(true)
-    setBookingError('')
-    try {
-      const payload: CreateLabRequestPayload = {
-        test: selectedTest.id,
-        patient_name: patientName.trim(),
-        patient_phone: patientPhone.trim(),
-        patient_email: patientEmail.trim(),
-        priority,
-        channel: collection,
-        result_delivery_method: resultDelivery,
-        collection_address: collection === 'collection' ? collectionAddress.trim() : '',
-        collection_instructions: collection === 'collection' ? collectionInstructions.trim() : '',
-        result_pickup_location: resultDelivery === 'physical_pickup' ? resultPickupLocation.trim() : '',
-        ordering_doctor: orderingDoctor.trim(),
-        notes: notes.trim(),
-        scheduled_at: new Date(schedule).toISOString(),
-      }
-      const created = await createLabRequest(payload)
-      setRequests((prev) => [created, ...prev])
-      setSuccessMessage(`Lab request ${created.reference} created successfully.`)
-      closeModal()
-    } catch {
-      setBookingError('Unable to create the lab request right now. Please try again.')
-    } finally {
-      setIsBooking(false)
-    }
-  }
+  const closeModal = () => setSelectedTest(null)
 
   const recentRequests = useMemo(() => requests.slice(0, 3), [requests])
 
@@ -241,7 +158,7 @@ function LabServicesPage() {
             <span>Lab tests</span>
           </nav>
           <h1 className="svc-hero__title">Professional Lab Diagnostics</h1>
-          <p className="svc-hero__sub">Book tests, track sample progress, and access validated results - all in one place.</p>
+          <p className="svc-hero__sub">Explore tests available through your doctor or paediatrician, track samples, and view your results.</p>
           <div className="page-hero__pills">
             <span className="page-hero__pill">{tests.length} tests available</span>
             <span className="page-hero__pill">{categories.length} categories</span>
@@ -254,35 +171,19 @@ function LabServicesPage() {
       <section className="page">
         <div className="container">
           {pageError && <div className="lab-form-error" style={{ marginBottom: '1rem' }}>{pageError}</div>}
-          {successMessage && <div className="lab-form-error" style={{ marginBottom: '1rem', background: 'rgba(16, 185, 129, 0.12)', borderColor: 'rgba(16, 185, 129, 0.28)', color: '#047857' }}>{successMessage}</div>}
 
           {recentRequests.length > 0 && (
-            <div className="lab-flow" style={{ marginBottom: '2rem' }}>
-              <div className="lab-flow__header">
-                <h2>Your recent requests</h2>
-                <p>Track sample progress and result readiness from your latest bookings.</p>
-              </div>
-              <div className="page-grid page-grid--3">
-                {recentRequests.map((request) => (
-                  <div key={request.id} className="lab-card" style={{ '--lab-card-accent': getCategoryColor(request.testCategory) } as React.CSSProperties}>
-                    <div className="lab-card__top">
-                      <span className="lab-card__category" style={{ color: getCategoryColor(request.testCategory), background: `${getCategoryColor(request.testCategory)}12`, borderColor: `${getCategoryColor(request.testCategory)}30` }}>
-                        {request.testCategoryLabel}
-                      </span>
-                      <span className="lab-card__price">{request.statusLabel}</span>
-                    </div>
-                    <h3 className="lab-card__name">{request.testName}</h3>
-                    <div className="lab-card__badges">
-                      <span className="lab-card__badge">{request.reference}</span>
-                      <span className="lab-card__badge">{formatDateTime(request.scheduledAt || request.requestedAt)}</span>
-                    </div>
-                    <div className="lab-card__actions">
-                      <Link className="btn btn--outline btn--sm" to="/account/lab-tests">View request</Link>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
+            <section className="lab-recent" aria-label="Recent laboratory requests">
+              <div className="lab-recent__header"><h2>Your recent requests</h2><Link to="/account/lab-tests">View all requests →</Link></div>
+              <ul className="lab-recent__list">
+                {recentRequests.map(request => <li key={request.id}>
+                  <div className="lab-recent__identity"><strong>{request.testName}</strong><span>{request.reference}</span></div>
+                  <time className="lab-recent__date" dateTime={request.scheduledAt || request.requestedAt}>{formatDateTime(request.scheduledAt || request.requestedAt)}</time>
+                  <span className={`lab-recent__status lab-recent__status--${request.status}`}>{request.statusLabel}</span>
+                  <Link className="lab-recent__link" aria-label={`View request ${request.reference}`} to="/account/lab-tests">View request →</Link>
+                </li>)}
+              </ul>
+            </section>
           )}
 
           <div className="lab-tests" ref={testsRef}>
@@ -292,7 +193,7 @@ function LabServicesPage() {
                 <p className="lab-tests__count">
                   {testFiltersActive
                     ? `${filteredTests.length} of ${tests.length} tests`
-                    : `${tests.length} tests across ${categories.length} categories`}
+                    : `${tests.length} test${tests.length === 1 ? '' : 's'} available`}
                 </p>
               </div>
               {testFiltersActive && (
@@ -309,28 +210,18 @@ function LabServicesPage() {
                 </svg>
                 <input aria-label="Search by name, type, or sample" type="text" placeholder="Search by name, type, or sample..." value={searchTerm} onChange={(event) => setSearchTerm(event.target.value)} />
               </div>
-              <div className="lab-category-pills">
-                <button className={`lab-cat-pill${category === 'all' ? ' lab-cat-pill--active' : ''}`} onClick={() => setCategory('all')}>All</button>
-                {categories.map((cat) => (
-                  <button
-                    key={cat}
-                    className={`lab-cat-pill${category === cat ? ' lab-cat-pill--active' : ''}`}
-                    style={category === cat ? { borderColor: getCategoryColor(cat), color: getCategoryColor(cat), background: `${getCategoryColor(cat)}14` } : {}}
-                    onClick={() => setCategory(cat)}
-                  >
-                    {tests.find((test) => test.category === cat)?.categoryLabel ?? cat}
-                  </button>
-                ))}
-              </div>
+              <select className="lab-category-select" aria-label="Filter tests by category" value={category} onChange={event => setCategory(event.target.value)}>
+                <option value="all">All categories</option>
+                {categories.map(cat => <option key={cat} value={cat}>{tests.find(test => test.category === cat)?.categoryLabel ?? cat}</option>)}
+              </select>
             </div>
 
-            <div className="page-grid page-grid--3">
-              {!isLoading && filteredTests.map((test) => (
-                <div key={test.id} className="lab-card" style={{ '--lab-card-accent': getCategoryColor(test.category) } as React.CSSProperties}>
+            <div className="page-grid lab-catalogue-grid">
+              {isLoading && <p className="lab-empty" role="status">Loading available tests…</p>}
+              {!isLoading && pagedTests.map((test) => (
+                <div key={test.id} className="lab-card">
                   <div className="lab-card__top">
-                    <span className="lab-card__category" style={{ color: getCategoryColor(test.category), background: `${getCategoryColor(test.category)}12`, borderColor: `${getCategoryColor(test.category)}30` }}>
-                      {test.categoryLabel}
-                    </span>
+                    <span className="lab-card__category">{test.categoryLabel}</span>
                     <span className="lab-card__price">KSh {test.price.toLocaleString()}</span>
                   </div>
                   <h3 className="lab-card__name">{test.name}</h3>
@@ -339,8 +230,8 @@ function LabServicesPage() {
                     <span className="lab-card__badge">{test.sampleType}</span>
                   </div>
                   <div className="lab-card__actions">
-                    <button className="btn btn--outline btn--sm" onClick={() => { setSelectedTest(test); setBookingMode('view') }}>Details</button>
-                    <button className="btn btn--primary btn--sm lab-card__book-btn" onClick={() => { setSelectedTest(test); setBookingMode('book') }}>Book test</button>
+                    <button className="btn btn--outline btn--sm" onClick={() => setSelectedTest(test)}>Details</button>
+                    <Link className="btn btn--primary btn--sm" to="/consultation">Consult a doctor</Link>
                   </div>
                 </div>
               ))}
@@ -352,34 +243,36 @@ function LabServicesPage() {
                 </div>
               )}
             </div>
+            {!isLoading && filteredTests.length > 0 && <nav className="lab-catalogue-pagination" aria-label="Test catalogue pages">
+              <span role="status">{(currentTestPage - 1) * 12 + 1}–{Math.min(currentTestPage * 12, filteredTests.length)} of {filteredTests.length} tests</span>
+              {testPageCount > 1 && <div><button type="button" disabled={currentTestPage === 1} onClick={() => setTestPage(currentTestPage - 1)}>Previous</button><span>Page {currentTestPage} of {testPageCount}</span><button type="button" disabled={currentTestPage === testPageCount} onClick={() => setTestPage(currentTestPage + 1)}>Next</button></div>}
+            </nav>}
           </div>
 
           <div className="lab-flow">
             <div className="lab-flow__header">
               <h2>How it works</h2>
-              <p>Four simple steps from booking to results.</p>
+              <p>From clinician order to laboratory results.</p>
             </div>
-            <div className="lab-flow__grid">
+            <ol className="lab-flow__grid">
               {FLOW_STEPS.map((step, index) => (
-                <div key={step.title} className="lab-flow__step">
+                <li key={step.title} className="lab-flow__step">
                   <div className="lab-flow__step-head">
                     <span className="lab-flow__step-num">{index + 1}</span>
-                    <div className="lab-flow__step-icon">{step.icon}</div>
                   </div>
                   <h4>{step.title}</h4>
                   <p>{step.desc}</p>
-                </div>
+                </li>
               ))}
-            </div>
+            </ol>
           </div>
         </div>
       </section>
 
+
       {selectedTest && (
         <div className="modal-overlay" onClick={closeModal}>
-          <Dialog onClose={closeModal} className={`modal ${bookingMode === 'book' ? 'modal--wide' : ''}`} onClick={(event) => event.stopPropagation()}>
-            {bookingMode === 'view' ? (
-              <>
+          <Dialog onClose={closeModal} className="modal" onClick={(event) => event.stopPropagation()}>
                 <div className="modal__header">
                   <div>
                     <span className="lab-category-badge" style={{ color: getCategoryColor(selectedTest.category), background: `${getCategoryColor(selectedTest.category)}12`, borderColor: `${getCategoryColor(selectedTest.category)}30` }}>
@@ -407,122 +300,8 @@ function LabServicesPage() {
                 </div>
                 <div className="modal__footer">
                   <button className="btn btn--outline btn--sm" onClick={closeModal}>Close</button>
-                  <button className="btn btn--primary btn--sm" onClick={() => setBookingMode('book')}>Book this test →</button>
+                  <p>Your doctor or paediatrician can order this test during your consultation.</p>
                 </div>
-              </>
-            ) : (
-              <>
-                <div className="modal__header">
-                  <div>
-                    <h2>Book - {selectedTest.name}</h2>
-                    <p className="card__meta">KSh {selectedTest.price.toLocaleString()} · {selectedTest.turnaround} · {selectedTest.sampleType}</p>
-                  </div>
-                  <button aria-label="Close dialog" type="button" className="modal__close" onClick={closeModal}>×</button>
-                </div>
-                <div className="modal__content">
-                  <div className="lab-form-section">
-                    <p className="lab-form-section__label">Patient information</p>
-                    <div className="lab-booking-grid">
-                      <div className="form-group">
-                        <label htmlFor="field-labservicespage-427-19808">Full name <span className="lab-required">*</span></label>
-                        <input id="field-labservicespage-427-19808" type="text" placeholder="e.g. Jane Doe" value={patientName} onChange={(event) => setPatientName(event.target.value)} />
-                      </div>
-                      <div className="form-group">
-                        <label htmlFor="field-labservicespage-431-20195">Phone number <span className="lab-required">*</span></label>
-                        <input id="field-labservicespage-431-20195" type="tel" placeholder="e.g. 0712 345 678" value={patientPhone} onChange={(event) => setPatientPhone(event.target.value)} />
-                      </div>
-                      <div className="form-group">
-                        <label htmlFor="field-labservicespage-435-20590">Email <span className="lab-optional">(optional)</span></label>
-                        <input id="field-labservicespage-435-20590" type="email" placeholder="e.g. jane@example.com" value={patientEmail} onChange={(event) => setPatientEmail(event.target.value)} />
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="lab-form-section">
-                    <p className="lab-form-section__label">Appointment details</p>
-                    <div className="lab-booking-grid">
-                      <div className="form-group">
-                        <label htmlFor="field-labservicespage-445-21237">Collection method</label>
-                        <select id="field-labservicespage-445-21237" value={collection} onChange={(event) => setCollection(event.target.value as 'walk_in' | 'collection')}>
-                          <option value="collection">Home sample collection (recommended)</option>
-                          <option value="walk_in">Visit the laboratory</option>
-                        </select>
-                      </div>
-                      <div className="form-group">
-                        <label htmlFor="field-labservicespage-452-21790">Preferred date & time <span className="lab-required">*</span></label>
-                        <input id="field-labservicespage-452-21790" type="datetime-local" value={schedule} onChange={(event) => setSchedule(event.target.value)} />
-                      </div>
-                      <div className="form-group">
-                        <label htmlFor="field-labservicespage-456-22165">Priority</label>
-                        <select id="field-labservicespage-456-22165" value={priority} onChange={(event) => setPriority(event.target.value as LabPriority)}>
-                          <option value="routine">Routine</option>
-                          <option value="priority">Priority</option>
-                        </select>
-                      </div>
-                    </div>
-                    {collection === 'collection' && (
-                      <div className="lab-booking-grid">
-                        <div className="form-group">
-                          <label htmlFor="field-labservicespage-466-22791">Collection address <span className="lab-required">*</span></label>
-                          <textarea id="field-labservicespage-466-22791" rows={2} value={collectionAddress} onChange={(event) => setCollectionAddress(event.target.value)} placeholder="Building, street, area and county" />
-                        </div>
-                        <div className="form-group">
-                          <label htmlFor="field-labservicespage-470-23227">Collector instructions <span className="lab-optional">(optional)</span></label>
-                          <textarea id="field-labservicespage-470-23227" rows={2} value={collectionInstructions} onChange={(event) => setCollectionInstructions(event.target.value)} placeholder="Gate, landmark or access instructions" />
-                        </div>
-                      </div>
-                    )}
-                    <div className="lab-booking-grid">
-                      <div className="form-group">
-                        <label htmlFor="field-labservicespage-477-23793">Result delivery</label>
-                        <select id="field-labservicespage-477-23793" value={resultDelivery} onChange={(event) => setResultDelivery(event.target.value as LabResultDeliveryMethod)}>
-                          <option value="digital">Secure digital delivery (recommended)</option>
-                          <option value="physical_pickup">Collect a physical result</option>
-                        </select>
-                      </div>
-                      {resultDelivery === 'physical_pickup' && (
-                        <div className="form-group">
-                          <label htmlFor="field-labservicespage-485-24431">Physical result pickup location <span className="lab-required">*</span></label>
-                          <input id="field-labservicespage-485-24431" value={resultPickupLocation} onChange={(event) => setResultPickupLocation(event.target.value)} placeholder="Assigned laboratory or Ava Pharmacy location" />
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="lab-form-section">
-                    <p className="lab-form-section__label">Clinical notes (optional)</p>
-                    <div className="lab-booking-grid">
-                      <div className="form-group">
-                        <label htmlFor="field-labservicespage-496-25156">Ordering doctor</label>
-                        <input id="field-labservicespage-496-25156" type="text" placeholder="e.g. Dr. Kamau" value={orderingDoctor} onChange={(event) => setOrderingDoctor(event.target.value)} />
-                      </div>
-                    </div>
-                    <div className="form-group">
-                      <label htmlFor="field-labservicespage-501-25539">Additional notes</label>
-                      <textarea id="field-labservicespage-501-25539" rows={3} placeholder="Any special instructions or clinical context..." value={notes} onChange={(event) => setNotes(event.target.value)} />
-                    </div>
-                  </div>
-
-                  <div className="lab-form-section">
-                    <p className="lab-form-section__label">Payment</p>
-                    <p className="card__meta">No online payment is collected here. The lab coordinator will confirm the facility and arrange payment after booking.</p>
-                  </div>
-
-                  {bookingError && (
-                    <div className="lab-form-error">
-                      <svg viewBox="0 0 20 20" fill="currentColor" width="16" height="16"><path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z" clipRule="evenodd" /></svg>
-                      {bookingError}
-                    </div>
-                  )}
-                </div>
-                <div className="modal__footer">
-                  <button className="btn btn--outline btn--sm" onClick={() => setBookingMode('view')}>← Back</button>
-                  <button className="btn btn--primary btn--sm" onClick={() => { void handleRequest() }} disabled={isBooking}>
-                    {isBooking ? 'Submitting…' : 'Confirm booking'}
-                  </button>
-                </div>
-              </>
-            )}
           </Dialog>
         </div>
       )}

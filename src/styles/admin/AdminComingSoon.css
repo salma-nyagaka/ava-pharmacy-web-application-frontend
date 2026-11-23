@@ -1,0 +1,25 @@
+.admin-coming-soon { max-width: 1100px; margin: 0 auto; padding: 8px 0 32px; color: #0f172a; }
+.admin-coming-soon__header { margin-bottom: 24px; }
+.admin-coming-soon__header p { margin: 0 0 8px; color: #64748b; font-size: .65rem; font-weight: 700; letter-spacing: .14em; }
+.admin-coming-soon__header h1 { margin: 0; font-size: 1.5rem; font-weight: 700; letter-spacing: -.035em; }
+.admin-coming-soon__panel { overflow: hidden; border: 1px solid #e2e8f0; border-radius: 16px; background: #fff; box-shadow: 0 6px 24px #0f172a04; }
+.admin-coming-soon__hero { display: flex; align-items: center; gap: 36px; padding: 48px; background: linear-gradient(115deg, #f3f8f6, #fff 75%); }
+.admin-coming-soon__illustration { display: grid; place-items: center; width: 116px; height: 116px; flex: 0 0 auto; border: 1px solid #dbe9e3; border-radius: 24px; background: #fff; color: #075b52; box-shadow: 0 8px 24px #075b5208; }
+.admin-coming-soon__illustration svg { width: 80px; height: 68px; }
+.admin-coming-soon__copy { max-width: 540px; }
+.admin-coming-soon__badge { display: inline-flex; align-items: center; gap: 7px; padding: 5px 10px; border: 1px solid #d5e5df; border-radius: 6px; color: #075b52; background: #fff; font-size: .7rem; font-weight: 600; }
+.admin-coming-soon__badge::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: #398878; }
+.admin-coming-soon__panel h2 { margin: 16px 0 10px; font-size: clamp(1.4rem, 2.4vw, 1.85rem); font-weight: 700; line-height: 1.25; letter-spacing: -.035em; color: #0f172a; }
+.admin-coming-soon__description { margin: 0; color: #64748b; font-size: .85rem; line-height: 1.75; }
+.admin-coming-soon__tools { padding: 28px 32px 24px; border-top: 1px solid #e8eeeb; }
+.admin-coming-soon__tools h3 { margin: 0 0 16px; font-size: .85rem; font-weight: 600; color: #475569; }
+.admin-coming-soon__links { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.admin-coming-soon__links a { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; padding: 18px 16px; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; color: #334155; text-decoration: none; transition: background .15s, border-color .15s; }
+.admin-coming-soon__links a:hover { background: #f5faf8; border-color: #86b9af; color: #075b52; }
+.admin-coming-soon__links a:focus-visible { outline: 2px solid #075b52; outline-offset: 3px; }
+.admin-coming-soon__links strong { display: block; font-size: .8rem; font-weight: 600; }
+.admin-coming-soon__links small { display: block; margin-top: 6px; font-size: .7rem; line-height: 1.5; color: #64748b; }
+.admin-coming-soon__links span { color: #075b52; font-size: 1rem; }
+.admin-coming-soon__note { margin: 20px 0 0; color: #64748b; font-size: .7rem; line-height: 1.6; }
+@media (max-width: 900px) { .admin-coming-soon__hero { padding: 32px; gap: 24px; } .admin-coming-soon__links { grid-template-columns: 1fr; } }
+@media (max-width: 540px) { .admin-coming-soon__hero { flex-direction: column; align-items: flex-start; padding: 24px; } .admin-coming-soon__illustration { width: 80px; height: 80px; border-radius: 18px; } .admin-coming-soon__illustration svg { width: 56px; height: 48px; } .admin-coming-soon__tools { padding: 24px; } }

@@ -124,6 +124,8 @@ export interface SearchSuggestion {
 }
 
 export interface ProductAvailability {
+  variant_id?: number
+  available_quantity?: number
   product_id: number
   is_available: boolean
   stock_source: string
@@ -171,6 +173,7 @@ function normalizeProductDetail(product: ProductDetail): ProductDetail {
       logo: resolveMediaUrl(product.brand?.logo),
       image: resolveMediaUrl(product.brand?.image ?? product.brand?.logo),
     },
+    variants: product.variants?.map(variant => ({ ...variant, image: resolveMediaUrl(variant.image) })),
     gallery: Array.isArray(product.gallery)
       ? product.gallery.map((item) => ({ ...item, image: resolveMediaUrl(item.image) || item.image }))
       : [],
@@ -263,10 +266,10 @@ export async function fetchSuggestions(query: string): Promise<SearchSuggestion[
   return payload?.suggestions ?? payload ?? []
 }
 
-export async function fetchAvailability(productIds: number[]): Promise<ProductAvailability[]> {
-  if (!productIds.length) return []
+export async function fetchAvailability(productIds: number[], variantIds: number[] = []): Promise<ProductAvailability[]> {
+  if (!productIds.length && !variantIds.length) return []
   const res = await apiClient.get('/products/availability/', {
-    params: { product_ids: productIds.join(',') },
+    params: { product_ids: productIds.join(','), ...(variantIds.length ? { variant_ids: variantIds.join(',') } : {}) },
   })
   const payload = res.data?.data ?? res.data
   return payload?.availability ?? payload ?? []

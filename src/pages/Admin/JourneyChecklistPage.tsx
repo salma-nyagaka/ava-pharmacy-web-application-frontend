@@ -33,7 +33,7 @@ const journeyModules: JourneyModule[] = [
       '/admin/prescriptions',
       '/admin/doctors',
       '/admin/users',
-      '/admin/lab-tests',
+      '/admin/lab-partners?view=network',
       '/admin/support',
     ],
     checklist: [
@@ -61,15 +61,15 @@ const journeyModules: JourneyModule[] = [
   {
     id: 'lab',
     title: 'Laboratory Workflow',
-    owner: 'Lab Technicians / Customers',
+    owner: 'Clinicians / Lab Partners / Technicians',
     status: 'Ready',
-    description: 'Lab test booking, request tracking, technician assignment, result upload, and completion acknowledgement.',
-    routes: ['/labaratory', '/labaratory/dashboard'],
+    description: 'Clinician lab orders, partner laboratory and technician assignment, sample tracking, and result upload.',
+    routes: ['/doctor/dashboard', '/pediatrician/dashboard', '/lab/dashboard?view=requests', '/lab/technician/dashboard'],
     checklist: [
-      'Book a lab test from customer lab services page.',
-      'Assign technician and move status in lab dashboard.',
+      'Order a test during a doctor or paediatrician consultation and select a lab partner.',
+      'Have the selected partner assign a laboratory and technician; confirm AVA can track sample delivery.',
       'Upload result summary and set request to result-ready/completed.',
-      'Confirm test catalog changes from admin lab-tests reflect here.',
+      'Confirm laboratory-specific test catalogue changes reflect here.',
     ],
   },
   {

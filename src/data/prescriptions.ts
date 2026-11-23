@@ -8,11 +8,19 @@ export interface PrescriptionItem {
   productName?: string
   productSlug?: string
   productImage?: string | null
+  selectedInventoryId?: number | null
+  selectedBranch?: string
   variantId?: number | null
   variantName?: string
   variantSku?: string
   dose: string
   frequency: string
+  administrationRoute?: string
+  instructions?: string
+  isRefill?: boolean
+  refillInterval?: number | null
+  refillUnit?: 'days' | 'months'
+  nextRefillAt?: string | null
   duration?: string
   qty: number
   quantityMeasurement?: string

@@ -1,3 +1,4 @@
+import LabPaymentPanel from '../../components/Lab/LabPaymentPanel'
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
@@ -18,9 +19,11 @@ const FILTER_TABS: readonly FilterTab[] = ['All', 'Active', 'Completed', 'Cancel
 const STATUS_CFG: Record<LabRequestStatus, { color: string; bg: string; step: number }> = {
   awaiting_sample: { color: '#d97706', bg: 'rgba(217,119,6,0.1)', step: 0 },
   sample_collected: { color: '#0f766e', bg: 'rgba(15,118,110,0.1)', step: 1 },
-  processing: { color: '#2563eb', bg: 'rgba(37,99,235,0.1)', step: 2 },
-  result_ready: { color: '#7c3aed', bg: 'rgba(124,58,237,0.1)', step: 3 },
-  completed: { color: '#16a34a', bg: 'rgba(22,163,74,0.1)', step: 4 },
+  samples_sent: { color: '#2563eb', bg: 'rgba(37,99,235,0.1)', step: 2 },
+  sample_received: { color: '#0f766e', bg: 'rgba(15,118,110,0.1)', step: 3 },
+  processing: { color: '#2563eb', bg: 'rgba(37,99,235,0.1)', step: 4 },
+  result_ready: { color: '#7c3aed', bg: 'rgba(124,58,237,0.1)', step: 5 },
+  completed: { color: '#16a34a', bg: 'rgba(22,163,74,0.1)', step: 6 },
   cancelled: { color: '#dc2626', bg: 'rgba(220,38,38,0.1)', step: -1 },
 }
 
@@ -32,7 +35,7 @@ const CATEGORY_COLORS: Record<string, string> = {
   metabolic: '#8b5cf6',
 }
 
-const LAB_STEPS = ['Awaiting sample', 'Sample collected', 'Processing', 'Result ready', 'Completed']
+const LAB_STEPS = ['Awaiting sample', 'Collected', 'Sent to lab', 'Received at lab', 'Processing', 'Results ready', 'Completed']
 
 function formatDateTime(value?: string | null) {
   if (!value) return '-'
@@ -63,8 +66,10 @@ function buildWaitingCopy(request: LabRequest) {
     return `We are waiting to receive your sample${request.scheduledAt ? ` on ${formatDateTime(request.scheduledAt)}` : ''}.`
   }
   if (request.status === 'sample_collected') {
-    return 'Your sample has been collected and queued for processing.'
+    return 'Your sample has been collected. AVA is arranging delivery to the laboratory.'
   }
+  if (request.status === 'samples_sent') return 'Your sample is on the way to the laboratory.'
+  if (request.status === 'sample_received') return 'The laboratory has received your sample. Your technician will begin processing it shortly.'
   if (request.status === 'processing') {
     return 'Your sample is being processed by the lab team. Results will be uploaded once verified.'
   }
@@ -86,23 +91,31 @@ function AccountLabTestsPage() {
   useEffect(() => {
     let isMounted = true
 
-    const loadRequests = async () => {
-      setIsLoading(true)
-      setError('')
+    let refreshing = false
+    const loadRequests = async (silent = false) => {
+      if (refreshing) return
+      refreshing = true
+      if (!silent) { setIsLoading(true); setError('') }
       try {
         const data = await fetchMyLabRequests()
         if (!isMounted) return
         setRequests(sortRequests(data))
       } catch {
         if (!isMounted) return
-        setError('Unable to load your lab requests right now.')
+        if (!silent) setError('Unable to load your lab requests right now.')
       } finally {
-        if (isMounted) setIsLoading(false)
+        refreshing = false
+        if (isMounted && !silent) setIsLoading(false)
       }
     }
 
     void loadRequests()
+    const refresh = () => { if (document.visibilityState === 'visible') void loadRequests(true) }
+    const timer = window.setInterval(refresh, 15000)
+    document.addEventListener('visibilitychange', refresh)
     return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', refresh)
       isMounted = false
     }
   }, [])
@@ -159,10 +172,10 @@ function AccountLabTestsPage() {
           <div>
             <p className="alt-header__eyebrow">My Account</p>
             <h1 className="alt-header__title">Lab Tests</h1>
-            <p className="alt-header__sub">Review your test bookings, sample progress, and uploaded results.</p>
+            <p className="alt-header__sub">Track clinician-ordered tests, sample progress, payments, and uploaded results.</p>
           </div>
           <div className="alt-header__actions">
-            <Link to="/lab-tests" className="btn btn--primary btn--sm">+ Book new test</Link>
+            <Link to="/consultation" className="btn btn--primary btn--sm">Consult a doctor</Link>
           </div>
         </div>
 
@@ -200,9 +213,9 @@ function AccountLabTestsPage() {
               </svg>
             </div>
             <p className="alt-empty__title">No lab tests found</p>
-            <p className="alt-empty__sub">Book your first lab test to start tracking samples and results here.</p>
-            <Link to="/lab-tests" className="btn btn--primary btn--sm" style={{ marginTop: '0.75rem' }}>
-              Book your first test
+            <p className="alt-empty__sub">Tests ordered by your doctor or paediatrician will appear here.</p>
+            <Link to="/consultation" className="btn btn--primary btn--sm" style={{ marginTop: '0.75rem' }}>
+              Consult a doctor
             </Link>
           </div>
         ) : (
@@ -219,6 +232,7 @@ function AccountLabTestsPage() {
                     className="alt-card__header"
                     onClick={() => toggle(request.id)}
                     aria-expanded={isExpanded}
+                    aria-controls={`lab-request-${request.id}`}
                   >
                     <div className="alt-card__left">
                       <div className="alt-card__icon" style={{ background: `${categoryColor}18`, color: categoryColor }}>
@@ -261,9 +275,10 @@ function AccountLabTestsPage() {
                   </button>
 
                   {isExpanded && (
-                    <div className="alt-card__body">
+                    <div className="alt-card__body" id={`lab-request-${request.id}`}>
+                      <LabPaymentPanel request={request} />
                       {request.status === 'awaiting_sample' && request.paymentStatus === 'pending' && (
-                        <div>
+                        <div className="alt-cancel-actions">
                           {cancelId === request.id ? <>
                             <p>Cancel this unpaid lab request?</p>
                             <button type="button" disabled={cancelling} onClick={() => { void cancelRequest(request) }}>Confirm cancellation</button>
@@ -294,21 +309,21 @@ function AccountLabTestsPage() {
                       )}
 
                       {request.channel === 'collection' && request.status === 'awaiting_sample' && (
-                        <div className="alt-result">
+                        <div className="alt-result alt-collection">
                           <div className="alt-result__header">
-                            <div className="alt-result__title-row"><span className="alt-result__title">Verify your home sample collector</span></div>
-                            <p className="alt-result__date">Laboratory: {request.laboratoryName || 'Awaiting assignment'} · Collector: {request.technicianName || 'Awaiting assignment'}</p>
+                            <div className="alt-result__title-row"><span className="alt-result__title">Home sample collection</span></div>
+                            <p className="alt-result__date">Laboratory: {request.laboratoryName || 'Awaiting assignment'} · Rider: {request.riderDispatchedAt ? 'Dispatched' : 'Awaiting dispatch'}</p>
                           </div>
                           {collectionCodes[request.id] ? (
                             <div>
                               <p className="alt-result__summary" style={{ fontSize: '2rem', letterSpacing: '.35rem', fontWeight: 800 }}>{collectionCodes[request.id].code}</p>
-                              <p>Share this code only after the assigned collector arrives and identifies themselves. It expires {formatDateTime(collectionCodes[request.id].expiresAt)}.</p>
+                              <p>Share this code with AVA admin only after the rider arrives and identifies themselves. It expires {formatDateTime(collectionCodes[request.id].expiresAt)}.</p>
                             </div>
                           ) : (
-                            <p>{request.collectionCodeActive ? 'A code is already active. Generate a new one if you no longer have it.' : 'Generate a short-lived code and give it to the collector in person before your sample leaves your home.'}</p>
+                            <p>{request.collectionCodeActive ? 'A code is already active. Generate a new one if you no longer have it.' : !request.riderDispatchedAt ? 'AVA is arranging your rider. You can generate a code after dispatch, once the rider arrives.' : 'Your rider has been dispatched. Generate a code only when they arrive, then share it with AVA admin to confirm collection.'}</p>
                           )}
                           <div className="alt-result__actions">
-                            <button className="btn btn--primary btn--sm" type="button" disabled={!request.assignedTechnician || codeLoadingId === request.id} onClick={() => { void generateCollectionCode(request) }}>
+                            <button className="btn btn--primary btn--sm" type="button" disabled={!request.riderDispatchedAt || codeLoadingId === request.id} onClick={() => { void generateCollectionCode(request) }}>
                               {codeLoadingId === request.id ? 'Generating…' : request.collectionCodeActive ? 'Generate new code' : 'Generate collection code'}
                             </button>
                           </div>
@@ -390,9 +405,9 @@ function AccountLabTestsPage() {
           </div>
           <div>
             <h3>Need a new lab test?</h3>
-            <p>Browse the live test catalogue, choose a slot, and keep tracking the request here.</p>
+            <p>Your doctor or paediatrician can order tests during a consultation. Track the request and view results here.</p>
           </div>
-          <Link to="/lab-tests" className="btn btn--primary alt-cta__btn">Browse lab tests</Link>
+          <Link to="/consultation" className="btn btn--primary alt-cta__btn">Consult a doctor</Link>
         </div>
     </div>
   )

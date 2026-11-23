@@ -36,7 +36,6 @@ import OrderDetailsPage from './pages/Admin/OrderDetailsLivePage'
 import AdminOverview from './pages/Admin/AdminOverview'
 import Invoices from './pages/Admin/Invoices'
 import DealsManagement from './pages/Admin/DealsManagement'
-import LabTestManagement from './pages/Admin/LabTestManagement'
 import LabRequestManagement from './pages/Admin/LabRequestManagement'
 import LabPartnerManagement from './pages/Admin/LabPartnerManagement'
 import LabTechPortal from './pages/LabTech/LabTechPortal'
@@ -106,7 +105,7 @@ function DoctorConsultationEntry() {
 function App() {
   return (
     <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-      {import.meta.env.VITE_QA_ENVIRONMENT_LABEL && <div role="status" style={{background:'#7c2d12',color:'white',padding:12,fontWeight:700,textAlign:'center'}}>SYNTHETIC QA — {import.meta.env.VITE_QA_ENVIRONMENT_LABEL}. No real patients, licences or payments.</div>}
+      {import.meta.env.VITE_QA_ENVIRONMENT_LABEL && <div role="status" style={{background:'#7c2d12',color:'white',padding:12,fontWeight:700,textAlign:'center'}}>SYNTHETIC QA, {import.meta.env.VITE_QA_ENVIRONMENT_LABEL}. No real patients, licences or payments.</div>}
       <AuthProvider>
         <SiteSettingsProvider>
           <CatalogProvider>
@@ -225,7 +224,7 @@ function App() {
               <Route path="invoices" element={<Invoices />} />
               <Route path="deals" element={<DealsManagement />} />
               <Route path="payouts" element={<Navigate to="/admin/invoices?view=payouts" replace />} />
-              <Route path="lab-tests" element={<LabTestManagement />} />
+              <Route path="lab-tests" element={<Navigate to="/admin/lab-partners?view=network" replace />} />
               <Route path="lab-requests" element={<LabRequestManagement />} />
               <Route path="lab-partners" element={<LabPartnerManagement />} />
               <Route path="support" element={<SupportManagement />} />

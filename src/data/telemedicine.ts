@@ -102,6 +102,8 @@ export interface DoctorPrescriptionItem {
   duration?: string
   quantityMeasurement?: string
   quantity: number
+  selectedInventoryId?: number | null
+  selectedBranch?: string
   variantId?: number | null
   productId?: number | null
   sku?: string

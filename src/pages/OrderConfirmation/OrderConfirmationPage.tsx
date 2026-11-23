@@ -1,3 +1,4 @@
+import { apiClient } from '../../lib/apiClient'
 import { formatPaymentMethod } from '../../utils/formatStatus'
 import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
@@ -21,7 +22,7 @@ const formatOrderDate = (value: string) =>
   })
 
 const paymentMethodLabel: Record<string, string> = {
-  mpesa_stk: 'M-Pesa STK Push',
+  mpesa_stk: 'M-Pesa prompt',
   mpesa_paybill: 'M-Pesa Paybill',
   card: 'Card',
   cash_on_delivery: 'Cash on Delivery',
@@ -72,6 +73,8 @@ function OrderConfirmationPage() {
   const [order, setOrder] = useState<Order | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [downloadingInvoice, setDownloadingInvoice] = useState(false)
+  const [invoiceError, setInvoiceError] = useState('')
   const [copiedOrderNumber, setCopiedOrderNumber] = useState(false)
 
   useEffect(() => {
@@ -146,32 +149,18 @@ function OrderConfirmationPage() {
     { key: 'delivered', label: 'Delivered', eta: estimatedDelivery, stage: 3 },
   ]
 
-  const invoiceText = [
-    'AVA Pharmacy Invoice',
-    `Order: ${order.order_number}`,
-    `Date: ${orderDate}`,
-    `Customer: ${customerName || 'Customer'}`,
-    `Payment: ${paymentLabel} - ${order.payment_status}`,
-    '',
-    'Items',
-    ...order.items.map((item) => `${item.quantity} x ${item.product_name} @ ${formatKsh(item.unit_price)} = ${formatKsh(item.subtotal)}`),
-    '',
-    `Subtotal: ${formatKsh(order.subtotal)}`,
-    `Discounts: ${discountTotal > 0 ? `-${formatKsh(order.discount_total)}` : formatKsh(0)}`,
-    `Delivery Fee: ${Number(order.shipping_fee) === 0 ? 'Free' : formatKsh(order.shipping_fee)}`,
-    `Total Paid: ${formatKsh(order.total)}`,
-  ].join('\n')
-
-  const downloadInvoice = () => {
-    const blob = new Blob([invoiceText], { type: 'text/plain;charset=utf-8' })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `invoice-${order.order_number}.txt`
-    document.body.appendChild(link)
-    link.click()
-    link.remove()
-    URL.revokeObjectURL(url)
+  const downloadInvoice = async () => {
+    if (downloadingInvoice) return
+    setDownloadingInvoice(true); setInvoiceError('')
+    try {
+      const response = await apiClient.get(`/orders/${order.id}/invoice/`, { responseType: 'blob' })
+      const url = URL.createObjectURL(response.data)
+      const link = document.createElement('a')
+      link.href = url; link.download = `invoice-${order.order_number}.pdf`
+      document.body.appendChild(link); link.click(); link.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch { setInvoiceError('Unable to download your invoice. Please try again.') }
+    finally { setDownloadingInvoice(false) }
   }
 
   const handleCopyOrderNumber = async () => {
@@ -231,8 +220,9 @@ function OrderConfirmationPage() {
             </div>
             {copiedOrderNumber && <small className="oc-banner__copy-state">Copied</small>}
             <div className="oc-receipt-actions" aria-label="Receipt actions">
-              <button type="button" onClick={downloadInvoice}>Download invoice</button>
+              <button type="button" onClick={() => void downloadInvoice()} disabled={downloadingInvoice}>{downloadingInvoice ? 'Downloading…' : 'Download invoice (PDF)'}</button>
               <button type="button" onClick={() => window.print()}>Print</button>
+              {invoiceError && <p role="alert">{invoiceError}</p>}
             </div>
           </div>
         </div>

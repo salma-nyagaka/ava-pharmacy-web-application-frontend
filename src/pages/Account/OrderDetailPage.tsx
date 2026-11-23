@@ -19,7 +19,7 @@ function downloadReceipt(order: Order) {
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>Receipt – ${order.id}</title>
+  <title>Receipt, ${order.id}</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body { font-family: 'Segoe UI', Arial, sans-serif; background: #f8fafc; display: flex; justify-content: center; padding: 2rem 1rem; }

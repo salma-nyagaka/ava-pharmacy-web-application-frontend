@@ -1,3 +1,4 @@
+import ConsultationLabOrders from '../../components/ConsultationLabOrders'
 import PrescriptionDuration from '../../components/PrescriptionDuration'
 import ClinicalNotes from '../../components/ClinicalNotes'
 import { useWorkspaceView } from '../../hooks/useWorkspaceView'
@@ -271,6 +272,8 @@ function mapBackendPediatricPrescription(rx: ClinicianPrescription, doctorId: st
       quantityMeasurement: item.quantity_measurement || 'unit(s)',
       quantity: item.quantity ?? 1,
       variantId: item.variant_id ?? item.product_variant_id ?? null,
+      selectedInventoryId: item.selected_inventory_id ?? null,
+      selectedBranch: item.selected_branch,
       productId: item.product_id ?? null,
       sku: item.sku,
       catalogName: item.catalog_name,
@@ -983,7 +986,7 @@ function PediatricianDashboardPage() {
       id: `TH-${Date.now()}`,
       doctorId: consult.doctorId,
       patientName: consult.patientName,
-      lastMessage: `Consultation started – ${consult.issue}`,
+      lastMessage: `Consultation started, ${consult.issue}`,
       lastMessageAt: 'Now',
       unreadCount: 0,
       status: 'Open',
@@ -1089,7 +1092,7 @@ function PediatricianDashboardPage() {
   const handleCatalogSearch = (index: number, value: string) => {
     updateRxItem(index, {
       name: value,
-      variantId: null,
+      variantId: null, selectedInventoryId: null, selectedBranch: undefined,
       productId: null,
       sku: '',
       catalogName: '',
@@ -1110,6 +1113,8 @@ function PediatricianDashboardPage() {
     updateRxItem(index, {
       name: variant.display_name,
       variantId: variant.id,
+      selectedInventoryId: variant.selected_inventory_id,
+      selectedBranch: variant.branch_names?.join(', '),
       productId: variant.product_id,
       sku: variant.sku,
       catalogName: variant.display_name,
@@ -1124,7 +1129,7 @@ function PediatricianDashboardPage() {
     if (!value) {
       updateRxItem(index, {
         name: '',
-        variantId: null,
+        variantId: null, selectedInventoryId: null, selectedBranch: undefined,
         productId: null,
         sku: '',
         catalogName: '',
@@ -1134,7 +1139,7 @@ function PediatricianDashboardPage() {
       })
       return
     }
-    const variant = rxCatalogList.find((option) => String(option.id) === value)
+    const variant = rxCatalogList.find((option) => `${option.id}:${option.selected_inventory_id || ''}` === value)
     if (variant) selectCatalogVariant(index, variant)
   }
 
@@ -1253,6 +1258,7 @@ function PediatricianDashboardPage() {
           duration: item.duration || '',
           quantity_measurement: item.quantityMeasurement || 'unit(s)',
           variant_id: item.variantId ?? null,
+          selected_inventory_id: item.selectedInventoryId ?? null,
           product_variant_id: item.variantId ?? null,
           product_id: item.productId ?? null,
           sku: item.sku,
@@ -1615,6 +1621,7 @@ function PediatricianDashboardPage() {
 
                   <section className="pd-workspace-panel pd-notes-panel">
                     <ClinicalNotes key={selectedConsult.backendId} consultationId={selectedConsult.backendId} editable />
+                  {selectedConsult.backendId && <ConsultationLabOrders key={`labs-${selectedConsult.backendId}`} consultationId={selectedConsult.backendId} readOnly={isAdminPreview} />}
                     <div className="pd-care-modules">
                       <div>
                         <h4>Vaccination</h4>
@@ -2196,6 +2203,7 @@ function PediatricianDashboardPage() {
                       </div>
 
                       <ClinicalNotes key={selectedConsult.backendId} consultationId={selectedConsult.backendId} editable />
+                  {selectedConsult.backendId && <ConsultationLabOrders key={`labs-${selectedConsult.backendId}`} consultationId={selectedConsult.backendId} readOnly={isAdminPreview} />}
                     </section>
 
                     <aside className="pd-consult-context">
@@ -2371,7 +2379,7 @@ function PediatricianDashboardPage() {
                       <div className="dd-rx-catalog-cell">
                         <label>Medicine</label>
                         <select aria-label="Medicine variant"
-                          value={item.variantId ? String(item.variantId) : ''}
+                          value={item.variantId ? `${item.variantId}:${item.selectedInventoryId || ''}` : ''}
                           onFocus={loadPrescriptionCatalog}
                           onChange={(e) => handleCatalogSelect(idx, e.target.value)}
                         >
@@ -2380,14 +2388,14 @@ function PediatricianDashboardPage() {
                           </option>
                           {item.variantId && !(
                             (rxCatalogOptions[idx]?.length ?? 0) > 0 ? rxCatalogOptions[idx] : rxCatalogList
-                          ).some((variant) => variant.id === item.variantId) && (
-                            <option value={item.variantId}>
+                          ).some((variant) => variant.id === item.variantId && variant.selected_inventory_id === item.selectedInventoryId) && (
+                            <option value={`${item.variantId}:${item.selectedInventoryId || ''}`}>
                               {item.catalogName || item.name} {item.sku ? `· ${item.sku}` : ''}
                             </option>
                           )}
                           {((rxCatalogOptions[idx]?.length ?? 0) > 0 ? rxCatalogOptions[idx] : rxCatalogList).map((variant) => (
-                            <option key={variant.id} value={variant.id} disabled={!variant.can_prescribe}>
-                              {variant.display_name} · {variant.sku} · {variant.inventory_status.replace(/_/g, ' ')} · {variant.available_quantity} available
+                            <option key={`${variant.id}:${variant.selected_inventory_id || ''}`} value={`${variant.id}:${variant.selected_inventory_id || ''}`} disabled={!variant.can_prescribe}>
+                              {variant.display_name} · Branch: {variant.branch_names?.join(', ') || 'No branch stock'} · {variant.sku} · {variant.inventory_status.replace(/_/g, ' ')} · {variant.available_quantity} available
                             </option>
                           ))}
                         </select>
@@ -2400,7 +2408,7 @@ function PediatricianDashboardPage() {
                         {item.variantId && (
                           <div className="dd-rx-selected">
                             <span>{item.sku}</span>
-                            <span>{item.stockStatus?.replace(/_/g, ' ') || 'in catalog'} · {item.availableQuantity ?? 0} available</span>
+                            <span>{item.stockStatus?.replace(/_/g, ' ') || 'in catalog'} · {item.availableQuantity ?? 0} available · Branch: {item.selectedBranch || 'Location not selected'}</span>
                           </div>
                         )}
                         {item.catalogFallback && !item.variantId && (
@@ -2411,14 +2419,14 @@ function PediatricianDashboardPage() {
                             {rxCatalogLoading[idx] && <p className="dd-rx-options__empty">Searching inventory...</p>}
                             {(rxCatalogOptions[idx] ?? []).map((variant) => (
                               <button
-                                key={variant.id}
+                                key={`${variant.id}:${variant.selected_inventory_id || ''}`}
                                 className="dd-rx-option"
                                 type="button"
                                 disabled={!variant.can_prescribe}
                                 onClick={() => selectCatalogVariant(idx, variant)}
                               >
                                 <span>
-                                  <strong>{variant.display_name}</strong>
+                                  <strong>{variant.display_name} · Branch: {variant.branch_names?.join(', ') || 'No branch stock'}</strong>
                                   <small>{variant.brand_name || 'Ava catalog'} · {variant.sku}</small>
                                 </span>
                                 <em>{variant.inventory_status.replace(/_/g, ' ')} · {variant.available_quantity}</em>

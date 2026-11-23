@@ -1,3 +1,4 @@
+import PharmacyBranchSelect from '../../components/PharmacyBranchSelect'
 import SuspensionForm from './SuspensionForm'
 import PharmacistDetailsModal from './PharmacistDetailsModal'
 import '../../styles/admin/ReviewForms.css'
@@ -540,7 +541,7 @@ function UserManagement() {
                 <p className="role-note">The licence document is uploaded and saved with this pharmacist.</p>
                 <div className="um-modal__field">
                   <label htmlFor="m-branch">Pharmacy Branch / Location <span className="um-req">*</span></label>
-                  <input aria-invalid={Boolean(mFieldErrors.pharmacist_branch_location)} aria-describedby={mFieldErrors.pharmacist_branch_location ? "m-branch-error" : undefined} id="m-branch" type="text" value={mBranch} onChange={(e) => { setMBranch(e.target.value); setMFieldErrors(errors => ({ ...errors, pharmacist_branch_location: '' })) }} placeholder="Main Branch, Nairobi" />
+                  <PharmacyBranchSelect required aria-invalid={Boolean(mFieldErrors.pharmacist_branch_location)} aria-describedby={mFieldErrors.pharmacist_branch_location ? "m-branch-error" : undefined} id="m-branch" value={mBranch} onChange={(e) => { setMBranch(e.target.value); setMFieldErrors(errors => ({ ...errors, pharmacist_branch_location: '' })) }} />
                   {mFieldErrors.pharmacist_branch_location && <p id="m-branch-error" className="um-field-error" role="alert">{mFieldErrors.pharmacist_branch_location}</p>}
                 </div>
                 <div className="um-modal__field">

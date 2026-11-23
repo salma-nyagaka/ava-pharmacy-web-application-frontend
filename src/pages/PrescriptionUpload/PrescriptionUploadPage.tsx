@@ -1,3 +1,4 @@
+import { fetchProducts, type Product } from '../../services/productService'
 import { preferredScrollBehavior } from '../../utils/motion'
 import Dialog from '../../components/Dialog/Dialog'
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react'
@@ -169,9 +170,20 @@ function PrescriptionUploadPage() {
   const [challengeToken, setChallengeToken] = useState('')
   const [challengeResetKey, setChallengeResetKey] = useState(0)
   const challengeRequired = isBotChallengeEnabled()
-  const requestedProductName = searchParams.get('product_name')?.trim() ?? ''
-  const requestedProductId = Number(searchParams.get('product_id') || 0) || null
-  const requestedVariantId = Number(searchParams.get('variant_id') || 0) || null
+  const [selectedRxProduct, setSelectedRxProduct] = useState<Product | null>(null)
+  const [rxSearch, setRxSearch] = useState('')
+  const [rxProducts, setRxProducts] = useState<Product[]>([])
+  const [rxSearchError, setRxSearchError] = useState('')
+  useEffect(() => {
+    let live = true
+    const timer = window.setTimeout(() => {
+      void fetchProducts({ search: rxSearch, requires_prescription: true, page_size: 30 }).then(data => { if (live) { setRxProducts(data.data); setRxSearchError('') } }).catch(() => { if (live) setRxSearchError('Unable to load prescription products. Try again.') })
+    }, 300)
+    return () => { live = false; window.clearTimeout(timer) }
+  }, [rxSearch])
+  const requestedProductName = selectedRxProduct?.name || searchParams.get('product_name')?.trim() || ''
+  const requestedProductId = selectedRxProduct?.product_id || Number(searchParams.get('product_id') || 0) || null
+  const requestedVariantId = selectedRxProduct?.id || Number(searchParams.get('variant_id') || 0) || null
   const [showUploadForm, setShowUploadForm] = useState(Boolean(requestedProductName))
   const [prescriptions, setPrescriptions] = useState<PrescriptionRecord[]>([])
   const [isLoadingPrescriptions, setIsLoadingPrescriptions] = useState(true)
@@ -333,6 +345,7 @@ function PrescriptionUploadPage() {
   }, [activeRx, prescriptions])
 
   const addFiles = (files: File[]) => {
+    if (!requestedProductId || !requestedVariantId) { setUploadError('Select the prescription product before attaching files.'); return }
     if (files.some((file) => !['application/pdf', 'image/jpeg', 'image/png'].includes(file.type))) {
       setUploadError('Unsupported file type. Please upload a PDF, JPG, or PNG file.')
       return
@@ -369,6 +382,7 @@ function PrescriptionUploadPage() {
   }
 
   const handleSubmit = () => {
+    if (!requestedProductId || !requestedVariantId) { setUploadError('Select the prescription product first.'); return }
     if (!doctorName.trim()) {
       setUploadError('Please enter the prescribing doctor’s name.')
       document.getElementById('rx-doctor')?.focus()
@@ -700,11 +714,11 @@ function PrescriptionUploadPage() {
                 </svg>
               </div>
               <div>
-                <h3>Book lab tests</h3>
-                <p>Choose tests, schedule sample collection, and track results from your account.</p>
+                <h3>Lab requests & results</h3>
+                <p>Your doctor or paediatrician orders tests during your consultation. Track requests and results in your account.</p>
               </div>
-              <Link to="/lab-tests" className="btn btn--primary btn--sm ac-cta-card__btn">
-                Browse tests
+              <Link to="/account/lab-tests" className="btn btn--primary btn--sm ac-cta-card__btn">
+                View requests
               </Link>
             </div>
 
@@ -889,7 +903,7 @@ function PrescriptionUploadPage() {
                           <li key={`${item.backendId || item.name}-${item.name}`} className="rx-approved-items__row">
                             <div>
                               <p className="rx-approved-items__name">{item.productName || item.name}</p>
-                              <p className="rx-approved-items__meta">{item.variantName || item.variantSku} · {item.dose} · {item.frequency}{item.duration ? ` · ${item.duration}` : ''} · Qty {item.qty} {item.quantityMeasurement || ''}</p>
+                              <p className="rx-approved-items__meta">{item.variantName || item.variantSku} · {item.dose} · {item.frequency}{item.duration ? ` · ${item.duration}` : ''} · Qty {item.qty} {item.quantityMeasurement || ''}</p>{item.administrationRoute && <p>Route: {item.administrationRoute}</p>}{item.instructions && <p><strong>Instructions:</strong> {item.instructions}</p>}{item.isRefill && <p>Refill reminder every {item.refillInterval} {item.refillUnit}{item.nextRefillAt ? ` · Next: ${item.nextRefillAt}` : ''}</p>}
                             </div>
                             {item.isPaidFor && <span className="status-pill status-pill--success">Paid</span>}
                           </li>
@@ -1008,6 +1022,7 @@ function PrescriptionUploadPage() {
                     </div>
                     <span className="rup-form-card__pill">PDF, JPG, PNG</span>
                   </div>
+                  <div className="form-group"><label htmlFor="rx-product-search">1. Select prescription product *</label><input id="rx-product-search" className="form-input" placeholder="Search prescription medicines…" value={rxSearch} onChange={event => setRxSearch(event.target.value)} /><select aria-label="Prescription product" className="form-input" required value={selectedRxProduct?.id || requestedVariantId || ''} onChange={event => setSelectedRxProduct(rxProducts.find(product => product.id === Number(event.target.value)) || null)}><option value="">Choose a prescription medicine</option>{requestedVariantId && !rxProducts.some(product => product.id === requestedVariantId) && <option value={requestedVariantId}>{requestedProductName}</option>}{rxProducts.map(product => <option key={product.id} value={product.id}>{product.name}</option>)}</select>{rxSearchError && <p role="alert">{rxSearchError}</p>}</div>
                   {requestedProductName && (
                     <div className="rup-request-context">
                       <p>
@@ -1031,6 +1046,7 @@ function PrescriptionUploadPage() {
                     <input
                       ref={fileInputRef}
                       aria-label="Prescription files"
+                      disabled={!requestedProductId || !requestedVariantId}
                       type="file"
                       accept=".pdf,.jpg,.jpeg,.png"
                       multiple

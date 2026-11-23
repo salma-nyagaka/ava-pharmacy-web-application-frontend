@@ -5,6 +5,7 @@ import favicon from '../../assets/images/logos/favicon.png'
 import '../../styles/components/ProfessionalPortalShell.css'
 
 export type ProfessionalPortalNavItem = {
+  disabled?: boolean
   badge?: number
   icon?: ReactNode
   id: string
@@ -164,6 +165,8 @@ function ProfessionalPortalShell({
               return (
                 <button
                   key={item.id}
+                  disabled={item.disabled}
+                  style={item.disabled ? { opacity: .45, cursor: 'not-allowed' } : undefined}
                   className={`portal-shell__link ${isActive ? 'portal-shell__link--active' : ''}`}
                   type="button"
                   aria-label={item.label}

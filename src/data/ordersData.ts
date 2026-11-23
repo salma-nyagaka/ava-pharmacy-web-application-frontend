@@ -61,7 +61,7 @@ function formatDate(value?: string | null) {
 function formatPaymentMethod(method: string) {
   switch (method) {
     case 'mpesa_stk':
-      return 'M-Pesa STK Push'
+      return 'M-Pesa prompt'
     case 'mpesa_paybill':
       return 'M-Pesa Paybill'
     case 'card':

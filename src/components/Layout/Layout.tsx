@@ -1,3 +1,4 @@
+import CartAddedDialog from '../CartAddedDialog'
 import { Outlet, useLocation } from 'react-router-dom'
 import { useEffect } from 'react'
 import { useSiteSettings } from '../../context/SiteSettingsContext'
@@ -16,9 +17,10 @@ function Layout() {
   }, [location.pathname])
 
   return (
-    <div className="layout">
+    <div className={`layout${/^\/login\/?$/.test(location.pathname) ? ' layout--signin' : ''}`}>
       <a className="skip-link" href="#main-content">Skip to main content</a>
       <Header />
+      <CartAddedDialog />
       <main id="main-content" tabIndex={-1} className="layout__main">
         <Outlet />
       </main>

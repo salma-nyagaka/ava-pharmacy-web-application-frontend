@@ -660,3 +660,73 @@
     display: none;
   }
 }
+
+/* A quieter, bounded catalogue. */
+.lab-services .lab-tests { padding:1.5rem; border-radius:12px; box-shadow:none; margin-bottom:1.75rem; }
+.lab-tests__header { margin-bottom:1rem; align-items:center; }
+.lab-tests__header h2 { margin:0 0 .3rem; font-size:1.3rem; }
+.lab-tests__count { font-size:.78rem; color:#64748b; }
+.lab-services .lab-filters { flex-direction:row; align-items:center; gap:.75rem; margin-bottom:1.25rem; }
+.lab-filters .lab-search-wrap { flex:1; min-width:0; }
+.lab-filters .lab-search-wrap input, .lab-category-select { box-sizing:border-box; height:42px; min-height:42px; border:1px solid #dce2e9; border-radius:8px; font:inherit; font-size:.8rem; background:#fff; color:#475569; }
+.lab-category-select { padding:.5rem .75rem; max-width:220px; }
+.lab-services .lab-catalogue-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr)); gap:1rem; }
+.lab-services .lab-tests .lab-card { padding:1.1rem; gap:.7rem; border:1px solid #e2e8f0; border-radius:10px; box-shadow:none; transition:border-color .15s; }
+.lab-services .lab-tests .lab-card:hover { transform:none; box-shadow:none; border-color:#b8c9d5; }
+.lab-tests .lab-card__category { background:transparent; border:0; color:#64748b; padding:0; font-size:.7rem; font-weight:500; }
+.lab-tests .lab-card__name { font-size:1rem; }
+.lab-tests .lab-card__badges { gap:0; color:#64748b; }
+.lab-tests .lab-card__badge { padding:0; background:transparent; border:0; border-radius:0; font-size:.75rem; font-weight:400; }
+.lab-tests .lab-card__badge + .lab-card__badge::before { content:'·'; margin:0 .5rem; }
+.lab-tests .lab-card__actions { justify-content:space-between; align-items:center; padding-top:.65rem; border-top:1px solid #f1f5f9; margin-top:.25rem; }
+.lab-tests .lab-card__actions .btn { min-height:36px; padding:.45rem .85rem; font-size:.78rem; border-radius:7px; box-shadow:none; }
+.lab-tests .lab-card__actions .btn--outline { border-color:transparent; padding-left:0; background:transparent; color:#64748b; }
+.lab-tests .lab-card__book-btn { flex:0 0 auto; }
+.lab-catalogue-pagination { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.75rem; margin-top:1.25rem; padding-top:1rem; border-top:1px solid #edf1f5; font-size:.75rem; color:#64748b; }
+.lab-catalogue-pagination > div { display:flex; align-items:center; gap:.75rem; }
+.lab-catalogue-pagination button { border:1px solid #dce2e9; border-radius:6px; background:#fff; padding:.4rem .7rem; font:inherit; cursor:pointer; color:#475569; }
+.lab-catalogue-pagination button:disabled { opacity:.4; cursor:not-allowed; }
+.lab-services .lab-flow { padding:1.25rem 0; }
+.lab-flow__header { margin-bottom:1rem; }
+.lab-flow__header h2 { font-size:1.15rem; margin:0 0 .3rem; }
+.lab-flow__header p { font-size:.8rem; }
+.lab-flow__grid { list-style:none; margin:0; padding:0; gap:1.25rem; }
+.lab-services .lab-flow__step { display:grid; grid-template-columns:26px minmax(0,1fr); gap:.35rem .65rem; padding:0; border:0; border-radius:0; background:transparent; box-shadow:none; }
+.lab-flow__step + .lab-flow__step::before { display:none; }
+.lab-flow__step-head { grid-row:1 / 3; margin:0; align-self:start; }
+.lab-services .lab-flow__step-num { width:24px; height:24px; font-size:.7rem; background:#e9edf3; color:#475569; font-weight:600; }
+.lab-flow__step h4 { font-size:.82rem; line-height:1.5; }
+.lab-flow__step p { font-size:.76rem; line-height:1.6; }
+.lab-services :is(.lab-filters,.lab-tests,.lab-flow) :is(button,input,select):focus-visible { outline:2px solid var(--color-primary); outline-offset:3px; }
+@media(max-width:600px) { .lab-services .lab-tests { padding:1rem; } .lab-services .lab-filters { flex-direction:column; align-items:stretch; } .lab-category-select { max-width:none; width:100%; } .lab-catalogue-pagination > div { flex-wrap:wrap; } }
+
+/* Denser catalogue: four tests per row on desktop. */
+.lab-services .lab-catalogue-grid { grid-template-columns:repeat(4,minmax(0,1fr)); gap:.75rem; }
+.lab-services .lab-tests .lab-card { min-width:0; padding:.85rem; gap:.5rem; }
+.lab-tests .lab-card__name { font-size:.9rem; line-height:1.4; }
+.lab-tests .lab-card__price { font-size:.8rem; }
+.lab-tests .lab-card__category { font-size:.65rem; }
+.lab-tests .lab-card__badge { font-size:.7rem; }
+.lab-tests .lab-card__actions { padding-top:.5rem; margin-top:.15rem; gap:.4rem; }
+.lab-tests .lab-card__actions .btn { min-height:32px; padding:.35rem .65rem; font-size:.72rem; }
+@media(max-width:1100px) { .lab-services .lab-catalogue-grid { grid-template-columns:repeat(3,minmax(0,1fr)); } }
+@media(max-width:850px) { .lab-services .lab-catalogue-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media(max-width:480px) { .lab-services .lab-catalogue-grid { grid-template-columns:1fr; } }
+
+/* Recent bookings are a list, separate from the test catalogue. */
+.lab-recent { margin:0 0 1.75rem; }
+.lab-recent__header { display:flex; align-items:center; justify-content:space-between; gap:1rem; margin-bottom:.75rem; }
+.lab-recent__header h2 { margin:0; font-size:1.1rem; color:#0f234f; }
+.lab-recent__header a { font-size:.75rem; color:#64748b; text-decoration:none; }
+.lab-recent__list { margin:0; padding:0; list-style:none; border-top:1px solid #dce3ec; }
+.lab-recent__list li { display:grid; grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(120px,.7fr) auto; align-items:center; gap:1rem; padding:1rem 0; border-bottom:1px solid #e2e8f0; }
+.lab-recent__identity { min-width:0; display:flex; flex-direction:column; gap:.25rem; }
+.lab-recent__identity strong { font-size:.85rem; font-weight:600; color:#1e293b; }
+.lab-recent__identity span, .lab-recent__date { font-size:.75rem; color:#64748b; }
+.lab-recent__status { font-size:.75rem; color:#475569; }
+.lab-recent__status--awaiting_sample { color:#a16207; }
+.lab-recent__status--processing { color:#6d28d9; }
+.lab-recent__status--completed, .lab-recent__status--result_ready { color:#15803d; }
+.lab-recent__link { font-size:.75rem; color:var(--color-primary); text-decoration:none; white-space:nowrap; }
+.lab-recent a:hover { text-decoration:underline; }
+@media(max-width:700px) { .lab-recent__list li { grid-template-columns:minmax(0,1fr) auto; gap:.6rem; } .lab-recent__date { grid-column:1; grid-row:2; } .lab-recent__status { grid-column:2; grid-row:1; text-align:right; } .lab-recent__link { grid-column:2; grid-row:2; } }

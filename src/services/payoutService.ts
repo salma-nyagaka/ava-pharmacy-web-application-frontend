@@ -31,6 +31,7 @@ function mapPayout(raw: Record<string, unknown>): AdminPayout {
   const reconciliation = String(raw.reconciliation_status) as 'unmatched' | 'matched' | 'exception'
   return {
     backendId: Number(raw.id),
+    createdById: raw.created_by == null ? undefined : Number(raw.created_by),
     id: String(raw.reference ?? ''),
     recipientId: raw.recipient == null ? undefined : String(raw.recipient),
     recipientName: String(raw.recipient_name ?? ''),
@@ -48,7 +49,8 @@ function mapPayout(raw: Record<string, unknown>): AdminPayout {
     requestedAt: String(raw.requested_at ?? ''),
     paidAt: raw.paid_at ? String(raw.paid_at) : undefined,
     notes: String(raw.notes ?? ''),
-    source: 'Manual',
+    source: String(raw.idempotency_key ?? '').startsWith('auto:') ? 'Automatic' : 'Manual',
+    holdReason: String(raw.hold_reason ?? ''),
     taskType: raw.source_type ? String(raw.source_type).replace(/_/g, ' ') as AdminPayout['taskType'] : undefined,
     taskId: String(raw.source_reference ?? ''),
     reconciliationStatus: ({ unmatched: 'Unmatched', matched: 'Matched', exception: 'Exception' } as const)[reconciliation] ?? 'Unmatched',
@@ -67,6 +69,7 @@ export const payoutService = {
     return list<Record<string, unknown>>(response.data).map(mapPayout)
   },
   async list(): Promise<AdminPayout[]> {
+    await apiClient.post('/admin/payouts/sync-consultations/', {})
     const response = await apiClient.get('/admin/payouts/', { params: { page_size: 500, ordering: '-requested_at' } })
     return list<Record<string, unknown>>(response.data).map(mapPayout)
   },

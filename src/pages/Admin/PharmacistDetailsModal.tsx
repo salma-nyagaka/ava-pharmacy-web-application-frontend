@@ -1,3 +1,4 @@
+import PharmacistLicenceReview from './PharmacistLicenceReview'
 import { useEffect, useState, type FormEvent } from 'react'
 import Dialog from '../../components/Dialog/Dialog'
 import { type AdminUser, pharmacistPermissionOptions } from '../../data/adminUsers'
@@ -17,6 +18,8 @@ export default function PharmacistDetailsModal({ user, onClose, onSaved }: { use
   const [message, setMessage] = useState('')
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [files, setFiles] = useState<File[]>([])
+  const [issuedAt, setIssuedAt] = useState('')
+  const [expiresAt, setExpiresAt] = useState('')
   const [showSuspension, setShowSuspension] = useState(false)
   const [removeId, setRemoveId] = useState<number | null>(null)
   const base = `/admin/users/${user.id}/documents/`
@@ -58,12 +61,15 @@ export default function PharmacistDetailsModal({ user, onClose, onSaved }: { use
   async function upload() {
     setBusy(true); setMessage('')
     try {
-      for (const file of files) {
+      for (const [index, file] of files.entries()) {
         const form = new FormData(); form.append('upload', file); form.append('title', file.name)
+        form.append('issued_at', issuedAt); form.append('expires_at', expiresAt); form.append('renewal', index === 0 ? 'true' : 'false')
         await apiClient.post(base, form)
         setFiles(current => current.filter(item => item !== file))
       }
-      setMessage('Documents uploaded.')
+      setFields(current => ({ ...current, pharmacist_license_expiry: expiresAt }))
+      await onSaved()
+      setMessage('Licences uploaded. Independent verification is required before work access is restored.')
     } catch (error) { setMessage(messageFor(error)) } finally { await loadDocuments().catch(() => setMessage('Unable to refresh documents. Reopen this modal.')); setBusy(false) }
   }
   async function remove() {
@@ -86,6 +92,7 @@ export default function PharmacistDetailsModal({ user, onClose, onSaved }: { use
       <div className="um-modal__body">
         {message && <p role="status" className="pm-details__message">{message}</p>}
         {loading ? <p>Loading pharmacist details…</p> : <>
+          <PharmacistLicenceReview userId={user.id} onApproved={onSaved} />
           <form onSubmit={save}><fieldset disabled={busy}>
             <section className="pm-details__section"><h3>Account & contact</h3><div className="pm-details__grid">{field('first_name','First name')}{field('last_name','Last name')}{field('email','Email','email')}{fields.email?.trim().toLowerCase() !== user.email?.toLowerCase() && field('current_password', 'Your admin password to change email', 'password')}{field('phone','Phone')}{field('address','Address')}{field('pharmacist_branch_location','Branch')}{field('pharmacist_position','Position')}</div></section>
             <section className="pm-details__section"><h3>Professional licence</h3><div className="pm-details__grid">{field('pharmacist_license_number','Licence number')}{field('pharmacist_license_country','Country')}{field('pharmacist_license_board','Registration board')}{field('pharmacist_license_expiry','Expiry date','date')}</div></section>
@@ -96,7 +103,7 @@ export default function PharmacistDetailsModal({ user, onClose, onSaved }: { use
             {documents.length === 0 && <p className="pm-details__muted">No documents uploaded.</p>}
             <ul className="pm-details__documents">{documents.map(document => <li key={document.id}><span>{document.title}</span><div>{document.file && <button type="button" disabled={busy} onClick={() => void download(document)}>Download</button>}<button type="button" disabled={busy} onClick={() => setRemoveId(document.id)}>Delete</button></div></li>)}</ul>
             {removeId && <div className="pm-details__confirm"><p>Remove this document from the pharmacist’s record?</p><button type="button" disabled={busy} onClick={() => void remove()}>Confirm deletion</button><button type="button" disabled={busy} onClick={() => setRemoveId(null)}>Cancel</button></div>}
-            <div className="pm-details__upload"><label>Add documents<input type="file" multiple accept="application/pdf,image/png,image/jpeg" disabled={busy} onChange={event => setFiles(Array.from(event.target.files || []))} /></label><small>PDF, PNG or JPEG · up to 10 MB per file</small><button type="button" disabled={busy || files.length === 0} onClick={() => void upload()}>Upload {files.length ? `(${files.length})` : 'documents'}</button></div>
+            <div className="pm-details__upload"><label>Issue date<input type="date" value={issuedAt} onChange={event => setIssuedAt(event.target.value)} /></label><label>Licence expiry<input type="date" value={expiresAt} onChange={event => setExpiresAt(event.target.value)} /></label><label>Add licences<input type="file" multiple accept="application/pdf,image/png,image/jpeg" disabled={busy} onChange={event => setFiles(Array.from(event.target.files || []))} /></label><small>PDF, PNG or JPEG · up to 10 MB per file. The first file is the primary licence for independent verification.</small><button type="button" disabled={busy || files.length === 0 || !issuedAt || !expiresAt} onClick={() => void upload()}>Upload {files.length ? `(${files.length})` : 'documents'}</button></div>
           </section>
           <section className="pm-details__section pm-details__access"><h3>Account access</h3>{showSuspension ? <SuspensionForm name={user.name} onCancel={() => setShowSuspension(false)} onConfirm={async reason => {
             setBusy(true)

@@ -1,4 +1,3 @@
-import NewsletterForm from './NewsletterForm'
 import { Link } from 'react-router-dom'
 import { useEffect, useState } from 'react'
 import { useCatalog } from '../../context/CatalogContext'
@@ -47,7 +46,6 @@ function Footer() {
     <footer className="footer">
       <div className="footer__main">
         <div className="container">
-          <NewsletterForm />
           <div className="footer__grid">
 
             {/* Brand Column */}
@@ -78,7 +76,7 @@ function Footer() {
                     <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/>
                     <circle cx="12" cy="10" r="3"/>
                   </svg>
-                  <span>Store location: {settings.supportAddress}</span>
+                  <span>Store locations: {(settings.storeLocations.length ? settings.storeLocations : [settings.supportAddress]).join('; ')}</span>
                 </div>
                 <div className="footer__contact-item">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -131,8 +129,10 @@ function Footer() {
             </div>
 
             <div className="footer__column">
-              <h4 className="footer__title">Location</h4>
-              <p className="footer__location">{settings.supportAddress}</p>
+              <h4 className="footer__title">Store locations</h4>
+              {(settings.storeLocations.length ? settings.storeLocations : [settings.supportAddress]).map((location, index) => (
+                <p className="footer__location" key={`${index}-${location}`}>{location}</p>
+              ))}
               <Link to="/contact" className="footer__location-link">Contact Us</Link>
             </div>
 

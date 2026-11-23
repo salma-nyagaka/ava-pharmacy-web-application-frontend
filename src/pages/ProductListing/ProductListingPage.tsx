@@ -63,9 +63,9 @@ function ProductListingPage() {
   const [selectedBrands, setSelectedBrands] = useState<string[]>([])
   const [minRating, setMinRating] = useState(0)
   const [availability, setAvailability] = useState<'all' | 'in_stock' | 'out_of_stock'>('all')
-  const SORT_OPTIONS = ['recommended', 'price-low', 'price-high', 'rating', 'newest'] as const
+  const SORT_OPTIONS = ['name-asc', 'recommended', 'price-low', 'price-high', 'rating', 'newest'] as const
   const initialSort = searchParams.get('sort')
-  const validInitialSort = initialSort && (SORT_OPTIONS as readonly string[]).includes(initialSort) ? initialSort : 'recommended'
+  const validInitialSort = initialSort && (SORT_OPTIONS as readonly string[]).includes(initialSort) ? initialSort : 'name-asc'
   const [sortBy, setSortBy] = useState(validInitialSort)
   const [restockAlerts, setRestockAlerts] = useState<Record<number, boolean>>({})
   const [addedProductId, setAddedProductId] = useState<number | null>(null)
@@ -96,7 +96,7 @@ function ProductListingPage() {
     brands: selectedBrands.join(',') || undefined,
     min_rating: minRating || undefined,
     inventory_status: availability === 'in_stock' ? 'purchasable' : availability === 'out_of_stock' ? 'out_of_stock' : undefined,
-    ordering: ({ 'price-low': 'price', 'price-high': '-price', rating: '-approved_average_rating', newest: '-created_at' } as Record<string, string>)[sortBy] ?? '-created_at',
+    ordering: ({ 'name-asc': 'name', 'price-low': 'price', 'price-high': '-price', rating: '-approved_average_rating', newest: '-created_at' } as Record<string, string>)[sortBy] ?? 'name',
   })
 
   const formatPrice = (price: number) => `KSh ${price.toLocaleString()}`
@@ -452,6 +452,7 @@ function ProductListingPage() {
                   onChange={(event) => setSortBy(event.target.value)}
                   className="plp__sort-select"
                 >
+                  <option value="name-asc">Name: A to Z</option>
                   <option value="recommended">Recommended</option>
                   <option value="price-low">Price: Low to High</option>
                   <option value="price-high">Price: High to Low</option>
@@ -500,9 +501,9 @@ function ProductListingPage() {
                 </div>
               )}
               {productsError && <div role="alert"><p>{productsError}</p><button type="button" onClick={() => void reload()}>Try again</button></div>}
-              {!productsLoading && !productsError && paginatedProducts.map((product) => (
+              {!productsLoading && !productsError && paginatedProducts.map((product, index) => (
                 <article key={product.id} className={`product-card ${viewMode === 'list' ? 'product-card--list' : ''}`}>
-                  <Link to={`/product/${product.id}`} className="product-card__image">
+                  <Link to={`/product/${product.productId ?? product.id}${product.variantId ? `?variant=${product.variantId}` : ''}`} className="product-card__image">
                     {product.badge && (
                       <span className={`product-card__badge ${product.badge.includes('Off') ? 'product-card__badge--sale' : ''}`}>
                         {product.badge}
@@ -521,13 +522,18 @@ function ProductListingPage() {
                         <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>
                       </svg>
                     </button>
-                    <ImageWithFallback src={product.image} alt={product.name} />
+                    <ImageWithFallback
+                      src={product.image}
+                      alt={product.name}
+                      loading={index < 4 ? 'eager' : 'lazy'}
+                      decoding="async"
+                    />
                   </Link>
 
                   <div className="product-card__content">
                     <span className="product-card__brand">{product.brand}</span>
                     <h3 className="product-card__name">
-                      <Link to={`/product/${product.id}`}>{product.name}</Link>
+                      <Link to={`/product/${product.productId ?? product.id}${product.variantId ? `?variant=${product.variantId}` : ''}`}>{product.name}</Link>
                     </h3>
 
                     <div className="product-card__rating">

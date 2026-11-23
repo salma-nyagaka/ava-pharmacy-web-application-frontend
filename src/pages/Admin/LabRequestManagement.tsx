@@ -1,5 +1,6 @@
 import { useAdminRecordStats } from '../../hooks/useAdminRecordStats'
-import { useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import PageHeader from '../../components/PageHeader/PageHeader'
 import { useAuth } from '../../context/AuthContext'
 import {
@@ -8,11 +9,13 @@ import {
   downloadLabResultFile,
   fetchStaffLabRequests,
   updateLabRequest,
+  recordLabSamplesSent,
+  recordLabRiderDispatched,
+  verifyLabCollectionCode,
 } from '../../services/labService'
 import {
   adminLabPartnerService,
   type AdminLaboratoryFacilityApi,
-  type AdminLabTechnicianApi,
 } from '../../services/adminLabPartnerService'
 import '../../styles/admin/AdminShared.css'
 import '../../styles/admin/shared/AdminEntityManagement.css'
@@ -23,13 +26,14 @@ const PAGE_SIZE = 10
 
 const NEXT_STATUS: Partial<Record<LabRequestStatus, LabRequestStatus>> = {
   awaiting_sample: 'sample_collected',
-  sample_collected: 'processing',
   result_ready: 'completed',
 }
 
 const STATUS_LABELS: Record<LabRequestStatus, string> = {
   awaiting_sample: 'Awaiting sample',
   sample_collected: 'Sample collected',
+  samples_sent: 'Samples sent to lab',
+  sample_received: 'Received at laboratory',
   processing: 'Processing',
   result_ready: 'Result ready',
   completed: 'Completed',
@@ -55,6 +59,7 @@ function formatDateTime(value?: string | null) {
 }
 
 function LabRequestManagement({ embedded = false }: { embedded?: boolean }) {
+  const [params] = useSearchParams()
   const { user } = useAuth()
   const [requests, setRequests] = useState<LabRequest[]>([])
   const [facilities, setFacilities] = useState<AdminLaboratoryFacilityApi[]>([])
@@ -66,10 +71,12 @@ function LabRequestManagement({ embedded = false }: { embedded?: boolean }) {
   const [statusFilter, setStatusFilter] = useState<'all' | LabRequestStatus>('all')
   const [queueFilter, setQueueFilter] = useState<QueueFilter>('all')
   const [page, setPage] = useState(1)
+  const [assignmentDraft, setAssignmentDraft] = useState<{requestId:number; partner:string; laboratory:string; technician:string} | null>(null)
+  const [collectionCode, setCollectionCode] = useState('')
   const [selectedId, setSelectedId] = useState<number | null>(null)
 
-  const load = async () => {
-    setLoading(true)
+  const load = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true)
     setError('')
     try {
       const [requestData, facilityData] = await Promise.all([
@@ -81,21 +88,19 @@ function LabRequestManagement({ embedded = false }: { embedded?: boolean }) {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load lab requests.')
     } finally {
-      setLoading(false)
+      if (!silent) setLoading(false)
     }
-  }
+  }, [])
 
-  useEffect(() => { void load() }, [])
+  useEffect(() => { void load() }, [load])
+  useEffect(() => { const timer = window.setInterval(() => { if (!saving && document.visibilityState === 'visible') void load(true) }, 15000); return () => window.clearInterval(timer) }, [load, saving])
+  useEffect(() => { const id = Number(params.get('request')); if (id > 0) { setSelectedId(id); setSearch(''); setQueueFilter('all'); setStatusFilter('all') } }, [params])
   useEffect(() => { setPage(1) }, [search, statusFilter, queueFilter])
 
+  useEffect(() => { setCollectionCode('') }, [selectedId])
   const selected = useMemo(
     () => requests.find((request) => request.id === selectedId) ?? null,
     [requests, selectedId],
-  )
-
-  const facilityMap = useMemo(
-    () => new Map(facilities.map((facility) => [Number(facility.id), facility])),
-    [facilities],
   )
 
   const filtered = useMemo(() => {
@@ -136,16 +141,12 @@ function LabRequestManagement({ embedded = false }: { embedded?: boolean }) {
     }
   }
 
-  const assignFacility = async (request: LabRequest, facilityId: number | null) => {
+  const assignPartner = async (request: LabRequest, partnerId: number | null) => {
     await patchRequest(
       request,
-      { laboratory: facilityId, assigned_technician: null },
-      facilityId ? 'Laboratory facility assigned.' : 'Laboratory assignment removed.',
+      { assigned_partner: partnerId, assigned_technician: partnerId && assignment.technician ? Number(assignment.technician) : null },
+      partnerId ? 'Lab partner and technician assigned. The partner will select a compatible laboratory.' : 'Laboratory assignment removed.',
     )
-  }
-
-  const assignTechnician = async (request: LabRequest, technicianId: number | null) => {
-    await patchRequest(request, { assigned_technician: technicianId }, 'Technician assignment updated.')
   }
 
   const takeCoordination = async (request: LabRequest) => {
@@ -164,16 +165,15 @@ function LabRequestManagement({ embedded = false }: { embedded?: boolean }) {
     await patchRequest(request, { status: 'cancelled' }, 'Request cancelled.')
   }
 
-  const selectedFacility = selected?.laboratory ? facilityMap.get(selected.laboratory) : undefined
-  const selectedTechnicians = (selectedFacility?.technicians ?? []).filter(
-    (technician: AdminLabTechnicianApi) => technician.status === 'active' && technician.user,
-  )
   const eligibleFacilities = selected ? facilities.filter((facility) => {
     if (facility.status !== 'verified' || facility.is_active === false) return false
     if (selected.channel === 'collection' && !facility.home_collection_enabled) return false
     if (selected.resultDeliveryMethod === 'physical_pickup' && !facility.physical_result_pickup_enabled) return false
-    return (facility.offerings ?? []).some((offering) => offering.test === selected.test && offering.is_active !== false)
+    return (facility.offerings ?? []).some((offering) => offering.test === selected.test && offering.is_active !== false && (selected.channel !== 'collection' || offering.home_collection_available !== false))
   }) : []
+  const partnerOptions = [...new Map(eligibleFacilities.filter(facility => facility.partner).map(facility => [Number(facility.partner), {id: Number(facility.partner), name: facility.partner_name || 'Lab partner'}])).values()]
+  const assignment = assignmentDraft && assignmentDraft.requestId === selected?.id ? assignmentDraft : {requestId:selected?.id ?? 0, partner:String(selected?.assignedPartner ?? ''), laboratory:String(selected?.laboratory ?? ''), technician:String(selected?.assignedTechnician ?? '')}
+  const technicianOptions = [...new Map(facilities.filter(facility => String(facility.partner) === assignment.partner).flatMap(facility => facility.technicians ?? []).filter(tech => tech.status === 'active' && tech.user).map(tech => [tech.user, tech])).values()]
   return (
     <div className={`${embedded ? '' : 'category-management '}lrm-root ${embedded ? 'lrm-root--embedded' : ''} ${selected ? 'lrm-root--panel-open' : ''}`}>
       {!embedded && <PageHeader
@@ -258,9 +258,10 @@ function LabRequestManagement({ embedded = false }: { embedded?: boolean }) {
           <aside className="lrm-panel">
             <div className="lrm-panel__header">
               <div><h2>{selected.reference}</h2><p>{selected.testName} · {selected.statusLabel}</p></div>
-              <button className="lrm-panel__close" type="button" onClick={() => setSelectedId(null)}>×</button>
+              <button aria-label="Close request details" className="lrm-panel__close" type="button" onClick={() => setSelectedId(null)}>×</button>
             </div>
             <div className="lrm-panel__body">
+              {error && <div className="cm-error-banner" role="alert">{error}</div>}
               <div className="lrm-section">
                 <p className="lrm-section__title">Patient and collection</p>
                 <div className="lrm-info-grid">
@@ -282,23 +283,17 @@ function LabRequestManagement({ embedded = false }: { embedded?: boolean }) {
                 )}
               </div>
 
-              <div className="lrm-section">
+              <div className="lrm-section lrm-coordination">
                 <p className="lrm-section__title">Coordination</p>
-                <div className="lrm-form-group">
-                  <label htmlFor="field-labrequestmanagement-292-14867">Verified laboratory facility</label>
-                  <select id="field-labrequestmanagement-292-14867" disabled={saving} value={selected.laboratory ?? ''} onChange={(event) => { void assignFacility(selected, event.target.value ? Number(event.target.value) : null) }}>
-                    <option value="">Unassigned</option>
-                    {eligibleFacilities.map((facility) => <option key={facility.id} value={facility.id}>{facility.name} - {facility.partner_name} ({facility.county})</option>)}
-                  </select>
-                  {eligibleFacilities.length === 0 && <small>No verified facility currently offers this fulfillment/test combination.</small>}
-                </div>
-                <div className="lrm-form-group">
-                  <label htmlFor="field-labrequestmanagement-300-15674">Active technician</label>
-                  <select id="field-labrequestmanagement-300-15674" disabled={saving || !selected.laboratory} value={selected.assignedTechnician ?? ''} onChange={(event) => { void assignTechnician(selected, event.target.value ? Number(event.target.value) : null) }}>
-                    <option value="">Unassigned</option>
-                    {selectedTechnicians.map((technician) => <option key={technician.id} value={technician.user ?? ''}>{technician.name || technician.user_name}</option>)}
-                  </select>
-                </div>
+                <div className="lrm-form-group"><label htmlFor="request-lab-partner">Lab partner</label><select id="request-lab-partner" disabled={saving || user?.role !== 'admin'} value={assignment.partner} onChange={event => setAssignmentDraft({requestId:selected.id, partner:event.target.value, laboratory:'', technician:''})}><option value="">Choose lab partner</option>{partnerOptions.map(partner => <option key={partner.id} value={partner.id}>{partner.name}</option>)}</select></div>
+                <div className="lrm-form-group"><label htmlFor="request-partner-technician">Laboratory technician</label><select id="request-partner-technician" disabled={saving || user?.role !== 'admin' || !assignment.partner || selected.status !== 'awaiting_sample'} value={assignment.technician} onChange={event => setAssignmentDraft({ ...assignment, technician: event.target.value })}><option value="">Choose technician</option>{technicianOptions.map(tech => <option key={tech.id} value={tech.user!}>{tech.name || tech.user_name}</option>)}</select><small>Assigned together with the lab partner. Only active technicians from that partner are listed.</small></div>
+                <div className="lrm-form-group"><label>Laboratory selected by partner</label><p>{selected.laboratoryName || 'The partner has not selected a laboratory yet.'}</p><small>{selected.samplesSentAt ? `Samples sent: ${formatDateTime(selected.samplesSentAt)}` : 'Confirm the partner’s laboratory selection before sending samples.'}</small></div>
+                {user?.role === 'admin' && (assignment.partner !== String(selected.assignedPartner ?? '') || assignment.technician !== String(selected.assignedTechnician ?? '')) && <button type="button" className="btn btn--primary btn--sm" disabled={saving || !!selected.samplesSentAt || selected.status !== 'awaiting_sample' || (!!assignment.partner && !assignment.technician)} onClick={() => void assignPartner(selected, assignment.partner ? Number(assignment.partner) : null)}>{saving ? 'Assigning…' : assignment.partner ? 'Assign partner & technician' : 'Remove assignment'}</button>}
+                {user?.role === 'admin' && selected.laboratory && !selected.samplesSentAt && <button type="button" className="btn btn--outline btn--sm" disabled={saving || selected.status !== 'sample_collected'} onClick={async () => { setSaving(true); setError(''); try { replaceRequest(await recordLabSamplesSent(selected.id)); setFeedback('Samples recorded as sent to the laboratory selected by the partner.') } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not record sample dispatch.') } finally { setSaving(false) } }}>Mark samples sent to {selected.laboratoryName}</button>}
+
+                {user?.role === 'admin' && selected.channel === 'collection' && selected.status === 'awaiting_sample' && <div className="lrm-collection-workflow">
+                  {!selected.riderDispatchedAt ? <><p>Once the rider is on the way, record dispatch to enable the patient’s collection code.</p><button className="btn btn--primary btn--sm" type="button" disabled={saving || !selected.laboratory} onClick={async () => { setSaving(true); setError(''); try { replaceRequest(await recordLabRiderDispatched(selected.id)); setFeedback('Rider dispatch recorded. The patient can generate a code when the rider arrives.') } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not record rider dispatch.') } finally { setSaving(false) } }}>Mark rider dispatched</button></> : <><p>Rider dispatched · {formatDateTime(selected.riderDispatchedAt)}</p><label htmlFor="admin-collection-code">Patient collection code</label><input id="admin-collection-code" inputMode="numeric" autoComplete="off" maxLength={6} placeholder="Six-digit code" value={collectionCode} onChange={event => setCollectionCode(event.target.value.replace(/\D/g, '').slice(0, 6))} /><small>When the rider arrives, ask the patient to generate a code. Verify it here to confirm sample collection.</small><button className="btn btn--primary btn--sm" type="button" disabled={saving || collectionCode.length !== 6} onClick={async () => { setSaving(true); setError(''); try { replaceRequest(await verifyLabCollectionCode(selected.id, collectionCode)); setCollectionCode(''); setFeedback('Patient code verified. Samples marked as collected.') } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not verify collection code.') } finally { setSaving(false) } }}>{saving ? 'Verifying…' : 'Verify code & confirm collection'}</button></>}
+                </div>}
                 <p className="lrm-info-value">Coordinator: {selected.pharmacistName || 'Unassigned'}</p>
                 {!selected.assignedPharmacist && user?.id && (
                   <button className="btn btn--outline btn--sm" disabled={saving} type="button" onClick={() => { void takeCoordination(selected) }}>Coordinate this request</button>
@@ -314,8 +309,8 @@ function LabRequestManagement({ embedded = false }: { embedded?: boolean }) {
               </div>
             </div>
             <div className="lrm-panel__footer">
-              {NEXT_STATUS[selected.status] && <button className="btn btn--primary btn--sm" disabled={saving} type="button" onClick={() => { void progress(selected) }}>Mark as {STATUS_LABELS[NEXT_STATUS[selected.status]!]}</button>}
-              {['awaiting_sample', 'sample_collected', 'processing'].includes(selected.status) && <button className="btn btn--secondary btn--sm" disabled={saving} type="button" onClick={() => { void cancel(selected) }}>Cancel request</button>}
+              {NEXT_STATUS[selected.status] && !(selected.channel === 'collection' && selected.status === 'awaiting_sample') && <button className="btn btn--primary btn--sm" disabled={saving} type="button" onClick={() => { void progress(selected) }}>Mark as {STATUS_LABELS[NEXT_STATUS[selected.status]!]}</button>}
+              {['awaiting_sample', 'sample_collected', 'samples_sent', 'sample_received', 'processing'].includes(selected.status) && <button className="btn btn--secondary btn--sm" disabled={saving} type="button" onClick={() => { void cancel(selected) }}>Cancel request</button>}
               <button className="btn btn--outline btn--sm" type="button" onClick={() => setSelectedId(null)}>Close</button>
             </div>
           </aside>

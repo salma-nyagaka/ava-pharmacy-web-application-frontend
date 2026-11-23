@@ -182,16 +182,6 @@ const NAV_SECTIONS: AdminNavSection[] = [
           </svg>
         ),
       },
-      {
-        label: 'Lab Tests',
-        to: '/admin/lab-tests',
-        icon: (
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" width="18" height="18">
-            <path d="M9 3v5l-4.5 7.5A4 4 0 0 0 8 21h8a4 4 0 0 0 3.5-5.5L15 8V3" />
-            <path d="M9 8h6M8 16h8" />
-          </svg>
-        ),
-      },
     ],
   },
   {

@@ -1,3 +1,6 @@
+import { pharmacistNavigation } from '../../components/PharmacistNavigation'
+import MedicationInstructionsFields from '../../components/MedicationInstructionsFields'
+import '../../styles/components/MedicationInstructionsFields.css'
 import OrderManageModal from '../../components/OrderManageModal'
 import OrderStatusConfirmation from '../../components/OrderStatusConfirmation'
 import { addAdminOrderNote, recordDeliveryConfirmation, orderUpdateError, type DeliveryConfirmation } from '../../services/adminOrderService'
@@ -285,7 +288,11 @@ function PharmacistDashboardPage() {
   const [cartAddedMsg, setCartAddedMsg] = useState<string | null>(null)
   const [brokenDocImages, setBrokenDocImages] = useState<Record<string, boolean>>({})
   const [itemSelections, setItemSelections] = useState<Record<string, boolean>>({})
-  const [manualItems, setManualItems] = useState<Array<{ variant: PharmacistCatalogVariant; qty: number; dose?: string; frequency?: string; duration?: string }>>([])
+  const [rxDirections, setRxDirections] = useState<Record<string, Partial<PrescriptionItem>>>({})
+  useEffect(() => { setRxDirections({}) }, [activeRx?.id])
+  const [pharmacistInstructions, setPharmacistInstructions] = useState('')
+  useEffect(() => { setPharmacistInstructions('') }, [activeRx?.id])
+  const [manualItems, setManualItems] = useState<Array<{ variant: PharmacistCatalogVariant; qty: number; dose?: string; frequency?: string; duration?: string; administrationRoute?: string; instructions?: string; isRefill?: boolean; refillInterval?: number | null; refillUnit?: 'days' | 'months' }>>([])
   const [productSearch, setProductSearch] = useState('')
   const [variantSuggestions, setVariantSuggestions] = useState<PharmacistCatalogVariant[]>([])
   const [variantSearchLoading, setVariantSearchLoading] = useState(false)
@@ -315,7 +322,7 @@ function PharmacistDashboardPage() {
     latestPrescriptionRef.current = latestId
     setPrescriptions(response.data)
     setPrescriptionsError('')
-    } catch (error: any) { setPrescriptionsError(error.response?.data?.error?.message || 'Unable to load prescriptions. Please refresh or contact your administrator.') }
+    } catch (error) { setPrescriptionsError((error as { response?: { data?: { error?: { message?: string } } } }).response?.data?.error?.message || 'Unable to load prescriptions. Please refresh or contact your administrator.') }
   }, [])
 
   const refreshOrders = useCallback(async (background = false) => {
@@ -476,39 +483,44 @@ function PharmacistDashboardPage() {
     setShowCatalogPicker(false)
   }
 
-  const removeManualItem = (variantId: number) =>
-    setManualItems((prev) => prev.filter((m) => m.variant.id !== variantId))
+  const removeManualItem = (inventoryId: number | null | undefined) =>
+    setManualItems((prev) => prev.filter((m) => m.variant.selected_inventory_id !== inventoryId))
 
-  const updateManualQty = (variantId: number, qty: number) =>
+  const updateManualQty = (inventoryId: number | null | undefined, qty: number) =>
     setManualItems((prev) => prev.map((m) => {
-      if (m.variant.id !== variantId) return m
+      if (m.variant.selected_inventory_id !== inventoryId) return m
       const maxQty = Math.max(1, m.variant.available_quantity || 1)
       return { ...m, qty: Math.min(maxQty, Math.max(1, qty)) }
     }))
 
   const handleApprove = async () => {
     if (!activeRx || approvalBusyRef.current) return
-    const toAdd = activeRx.items.filter((item) => itemSelections[item.name] && item.variantId)
+    const toAdd = activeRx.items.filter((item) => itemSelections[item.name] && item.variantId).map(item => ({ ...item, ...rxDirections[item.backendId ?? item.name] }))
     const reviewItems = [
       ...toAdd.map((item) => ({
         name: item.name,
         product_id: item.productId ?? null,
         variant_id: item.variantId ?? null,
+        selected_inventory_id: item.selectedInventoryId ?? null,
         dose: item.dose,
         frequency: item.frequency,
+        administration_route: item.administrationRoute || '', instructions: item.instructions || '', is_refill: !!item.isRefill, refill_interval: item.refillInterval, refill_unit: item.refillUnit || 'days',
         duration: item.duration || '',
         quantity: item.qty,
       })),
-      ...manualItems.map(({ variant, qty, dose, frequency, duration }) => ({
+      ...manualItems.map(({ variant, qty, dose, frequency, duration, administrationRoute, instructions, isRefill, refillInterval, refillUnit }) => ({
         name: variant.display_name,
         product_id: variant.product_id,
         variant_id: variant.id,
+        selected_inventory_id: variant.selected_inventory_id,
         dose: dose || '',
         frequency: frequency || '',
+        administration_route: administrationRoute || '', instructions: instructions || '', is_refill: !!isRefill, refill_interval: refillInterval, refill_unit: refillUnit || 'days',
         duration: duration || '',
         quantity: qty,
       })),
     ]
+    if (reviewItems.some(item => item.is_refill && !item.refill_interval)) { setApprovalError('Enter a positive refill interval for each refill prescription.'); return }
     if (reviewItems.length === 0) {
       setCartAddedMsg('Select at least one catalog variant before approving this prescription.')
       window.setTimeout(() => setCartAddedMsg(null), 6000)
@@ -525,7 +537,7 @@ function PharmacistDashboardPage() {
         }
         const response = await prescriptionService.pharmacistReview(activeRx.backendId, {
           action: 'approve',
-          notes: `Approved by ${actor}`,
+          notes: pharmacistInstructions.trim() || `Approved by ${actor}`,
           items: reviewItems,
         })
         setPrescriptions(response.data)
@@ -534,6 +546,7 @@ function PharmacistDashboardPage() {
           name: item.name,
           productId: item.product_id,
           variantId: item.variant_id,
+          selectedInventoryId: item.selected_inventory_id,
           dose: item.dose || '-',
           frequency: item.frequency || '-',
           qty: item.quantity,
@@ -706,34 +719,7 @@ function PharmacistDashboardPage() {
     }
   }
 
-  const navigationItems = [
-    {
-      id: 'prescriptions',
-      label: 'All Prescriptions',
-      badge: prescriptions.length,
-      icon: (
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-          <polyline points="14 2 14 8 20 8" />
-          <line x1="8" y1="13" x2="16" y2="13" />
-          <line x1="8" y1="17" x2="14" y2="17" />
-        </svg>
-      ),
-    },
-    {
-      id: 'orders',
-      label: 'Order Follow-up',
-      badge: orderFollowUpCount,
-      icon: (
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-          <polyline points="14 2 14 8 20 8" />
-          <line x1="8" y1="13" x2="16" y2="13" />
-          <line x1="8" y1="17" x2="14" y2="17" />
-        </svg>
-      ),
-    },
-  ] as const
+  const navigationItems = pharmacistNavigation({ prescriptionCount: prescriptions.length, orderCount: orderFollowUpCount })
 
   return (
     <ProfessionalPortalShell
@@ -741,6 +727,7 @@ function PharmacistDashboardPage() {
       activeItemId={activeWorkspace}
       navItems={navigationItems}
       onNavChange={(itemId) => {
+        if (itemId === 'licences') { navigate('/pharmacist/credentials'); return }
         const nextView = itemId as WorkspaceView
         setActiveWorkspace(nextView)
         if (nextView === 'prescriptions') {
@@ -757,17 +744,6 @@ function PharmacistDashboardPage() {
         navigate('/login', { replace: true })
       }}
       roleLabel="Pharmacist"
-      sidebarHeaderContent={(
-        <div className="portal-shell__meta-card">
-          <span className="portal-shell__meta-label">Workspace</span>
-          <p className="portal-shell__meta-value">{activeWorkspace === 'prescriptions' ? 'Prescription operations' : 'Order follow-up'}</p>
-          <p className="portal-shell__meta-value">
-            {activeWorkspace === 'prescriptions'
-              ? `${stats.pending} awaiting action`
-              : `${orders.length} orders${approvedPrescriptionsAwaitingCheckout.length ? ` · ${approvedPrescriptionsAwaitingCheckout.length} awaiting checkout` : ''}`}
-          </p>
-        </div>
-      )}
       userMeta={activeWorkspace === 'prescriptions' ? 'Prescription Operations' : 'Order Follow-up'}
       userName={user?.name || 'Pharmacist'}
     >
@@ -781,6 +757,11 @@ function PharmacistDashboardPage() {
               <h1>All Prescriptions</h1>
               <p className="px-subtitle cm-title-sub">Review every prescription from one table, then open the decision modal only when action is needed.</p>
             </div>
+          </div>
+
+          <div className="pharm-workspace-notice" role="status">
+            <div><span>Workspace</span><strong>Prescription operations</strong></div>
+            <p>{stats.pending} awaiting action</p>
           </div>
 
           <div className="cm-kpi-grid">
@@ -938,6 +919,11 @@ function PharmacistDashboardPage() {
               <h1>Order Follow-up</h1>
               <p className="px-subtitle">Display every order by latest creation time, plus approved prescriptions waiting for customer checkout.</p>
             </div>
+          </div>
+
+          <div className="pharm-workspace-notice" role="status">
+            <div><span>Workspace</span><strong>Order follow-up</strong></div>
+            <p>{orders.length} orders{approvedPrescriptionsAwaitingCheckout.length > 0 && ` · ${approvedPrescriptionsAwaitingCheckout.length} awaiting checkout`}</p>
           </div>
 
           <div className="cm-kpi-grid">
@@ -1305,25 +1291,27 @@ function PharmacistDashboardPage() {
                         {Object.values(itemSelections).filter(Boolean).length} / {activeRx.items.length} selected
                       </span>
                     </div>
+                    <label className="medication-directions">Pharmacist notes for the patient<textarea placeholder="Additional advice visible to the patient" value={pharmacistInstructions} onChange={event => setPharmacistInstructions(event.target.value)} /></label>
                     <p className="px-item-picker-hint">Only catalog-matched variants can be approved. For handwritten or unmatched lines, select the exact variant below.</p>
                     <div className="px-items-list">
                       {activeRx.items.map((item) => {
                         const hasCatalogVariant = Boolean(item.variantId)
                         return (
-                        <label key={item.name} className={`px-item px-item--selectable${!itemSelections[item.name] ? ' px-item--oos' : ''}${!hasCatalogVariant ? ' px-item--unmatched' : ''}`}>
+                        <div key={item.name} className={`px-item px-item--selectable${!itemSelections[item.name] ? ' px-item--oos' : ''}${!hasCatalogVariant ? ' px-item--unmatched' : ''}`}>
                           <input
                             type="checkbox"
                             className="px-item__check"
+                            aria-label={`Include ${item.name} in this prescription`}
                             checked={itemSelections[item.name] ?? true}
                             disabled={!hasCatalogVariant}
                             onChange={(e) => setItemSelections((prev) => ({ ...prev, [item.name]: e.target.checked }))}
                           />
                           <div className="px-item__info">
                             <p className="px-item__name">{item.name}</p>
-                            <p className="px-item__meta">{[item.dose, item.frequency, item.duration].filter(Boolean).join(' · ')}</p>
+                            <p className="px-item__meta">{[item.dose, item.frequency, item.duration].filter(Boolean).join(' · ')}</p><MedicationInstructionsFields value={{ ...item, ...rxDirections[item.backendId ?? item.name] }} onChange={patch => setRxDirections(current => ({ ...current, [item.backendId ?? item.name]: { ...current[item.backendId ?? item.name], ...patch } }))} />
                             {hasCatalogVariant ? (
                               <p className="px-item__variant">
-                                Patient requested catalog item · {item.variantName || 'Selected variant'}{item.variantSku ? ` · SKU ${item.variantSku}` : ''}
+                                Branch: {item.selectedBranch || 'Location not selected'} · Patient requested catalog item · {item.variantName || 'Selected variant'}{item.variantSku ? ` · SKU ${item.variantSku}` : ''}
                               </p>
                             ) : (
                               <p className="px-item__variant px-item__variant--unmatched">
@@ -1335,7 +1323,7 @@ function PharmacistDashboardPage() {
                             <span className="px-item__qty">Qty {item.qty}</span>
                             {!itemSelections[item.name] && <span className="px-item__oos-tag">Not selected</span>}
                           </div>
-                        </label>
+                        </div>
                         )
                       })}
                     </div>
@@ -1405,14 +1393,14 @@ function PharmacistDashboardPage() {
                             )}
                             {!variantSearchLoading && variantSuggestions.map((variant) => (
                               <button
-                                key={variant.id}
+                                key={`${variant.id}:${variant.selected_inventory_id || ''}`}
                                 className="px-med-dropdown__item"
                                 type="button"
                                 disabled={!variant.can_select}
                                 onMouseDown={() => { if (variant.can_select) addManualItem(variant) }}
                               >
                                 <span>
-                                  <span className="px-med-dropdown__name">{variant.display_name}</span>
+                                  <span className="px-med-dropdown__name">{variant.display_name} · Branch: {variant.branch_names?.join(', ') || 'No branch stock'}</span>
                                   <span className="px-med-dropdown__meta">
                                     {variant.brand_name || 'Ava Pharmacy'} · SKU {variant.sku || 'N/A'} · KSh {Number(variant.price || 0).toLocaleString()}
                                     {variant.requires_prescription ? ' · Prescription' : ' · Non-prescription'}
@@ -1437,21 +1425,22 @@ function PharmacistDashboardPage() {
                   {manualItems.length > 0 && (
                     <div className="px-manual-items">
                       <p className="px-selected-variants-title">Selected catalog variants</p>
-                      {manualItems.map(({ variant, qty, dose, frequency, duration }) => (
-                        <div key={variant.id} className="px-manual-item">
+                      {manualItems.map(({ variant, qty, dose, frequency, duration, ...directions }) => (
+                        <div key={`${variant.id}:${variant.selected_inventory_id || ''}`} className="px-manual-item">
                           <div className="px-item__info">
-                            <p className="px-item__name">{variant.display_name}</p>
+                            <p className="px-item__name">{variant.display_name} · Branch: {variant.branch_names?.join(', ') || 'No branch stock'}</p>
                             <p className="px-item__meta">{variant.brand_name || 'Ava Pharmacy'} · KSh {Number(variant.price || 0).toLocaleString()}</p>
                             <p className="px-item__variant">
                               {variant.variant_name || 'Selected variant'}{variant.sku ? ` · SKU ${variant.sku}` : ''}
                             </p>
+                            <MedicationInstructionsFields value={directions} onChange={patch => setManualItems(current => current.map(entry => entry.variant.selected_inventory_id === variant.selected_inventory_id ? { ...entry, ...patch } : entry))} />
                             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
                               {(['dose', 'frequency', 'duration'] as const).map((field) => (
                                 <label key={field} style={{ fontSize: 12 }}>
                                   {field[0].toUpperCase() + field.slice(1)}
                                   <input aria-label={`${variant.sku} ${field}`} value={{ dose, frequency, duration }[field] || ''}
                                     onChange={(event) => setManualItems((current) => current.map((entry) =>
-                                      entry.variant.id === variant.id ? { ...entry, [field]: event.target.value } : entry))}
+                                      entry.variant.selected_inventory_id === variant.selected_inventory_id ? { ...entry, [field]: event.target.value } : entry))}
                                     style={{ display: 'block', maxWidth: 150 }} />
                                 </label>
                               ))}
@@ -1465,9 +1454,9 @@ function PharmacistDashboardPage() {
                               value={qty}
                               min={1}
                               max={variant.available_quantity || undefined}
-                              onChange={(e) => updateManualQty(variant.id, parseInt(e.target.value) || 1)}
+                              onChange={(e) => updateManualQty(variant.selected_inventory_id, parseInt(e.target.value) || 1)}
                             />
-                            <button className="px-manual-item__remove" type="button" onClick={() => removeManualItem(variant.id)} aria-label="Remove">×</button>
+                            <button className="px-manual-item__remove" type="button" onClick={() => removeManualItem(variant.selected_inventory_id)} aria-label="Remove">×</button>
                           </div>
                         </div>
                       ))}

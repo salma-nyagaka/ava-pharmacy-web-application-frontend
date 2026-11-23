@@ -151,7 +151,6 @@ apiClient.interceptors.response.use(
         return apiClient(originalRequest)
       } catch (refreshError) {
         processQueue(refreshError, null)
-        clearSession()
         if (String(originalRequest.method).toLowerCase() === 'get' && !originalRequest._anonymousRetry) {
           originalRequest._anonymousRetry = true
           delete originalRequest.headers?.Authorization
@@ -174,6 +173,17 @@ function clearSession() {
   window.dispatchEvent(new Event('ava:session-expired'))
 }
 
+export async function revokeIdleRefreshToken(refresh: string, access: string | null) {
+  try {
+    await axios.post(`${BASE_URL}/auth/logout/`, { refresh }, {
+      headers: access ? { Authorization: `Bearer ${access}` } : {},
+      timeout: 5000,
+    })
+  } catch {
+    // The browser session has already been cleared.
+  }
+}
+
 export async function refreshAccessToken(refreshToken: string): Promise<string> {
   const currentRefreshToken = normalizeToken(refreshToken)
   if (!currentRefreshToken) {
@@ -190,10 +200,13 @@ export async function refreshAccessToken(refreshToken: string): Promise<string> 
       throw new Error('Refresh response did not include an access token')
     }
 
+    if (localStorage.getItem('ava_refresh_token') !== currentRefreshToken) {
+      throw new Error('Session changed while refreshing the access token')
+    }
     saveTokens(access, refresh ?? currentRefreshToken)
     return access
   } catch (error) {
-    clearSession()
+    if (localStorage.getItem('ava_refresh_token') === currentRefreshToken) clearSession()
     throw error
   }
 }

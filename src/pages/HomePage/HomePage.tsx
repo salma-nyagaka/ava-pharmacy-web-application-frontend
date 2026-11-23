@@ -27,8 +27,6 @@ function HomePage() {
   const [addedId, setAddedId] = useState<number | null>(null)
   const [canScrollLeft, setCanScrollLeft] = useState(false)
   const [canScrollRight, setCanScrollRight] = useState(true)
-  const [toast, setToast] = useState<string | null>(null)
-  const toastTimer = useRef<number | null>(null)
   const navigate = useNavigate()
   const { categories } = useCatalog()
   const { isLoggedIn } = useAuth()
@@ -53,7 +51,7 @@ function HomePage() {
     { key: 'delivery', title: 'Free Delivery',       subtitle: settings.freeDeliveryThreshold > 0 ? `On orders from KSh ${settings.freeDeliveryThreshold.toLocaleString('en-KE')}` : 'On all orders', color: 'green'  },
     { key: 'support',  title: 'Expert Pharmacists',  subtitle: settings.pharmacistConsultationHours, color: 'blue'   },
     { key: 'quality',  title: 'Genuine Products',    subtitle: 'Certified & lab-verified stock',               color: 'purple' },
-    { key: 'secure',   title: 'M-Pesa Payments',    subtitle: 'Pay with STK Push or Paybill',               color: 'amber'  },
+    { key: 'secure',   title: 'M-Pesa Payments',    subtitle: 'Pay with M-Pesa prompt or Paybill',               color: 'amber'  },
   ]
 
   const { products: offerProducts, loading: offersLoading } = useProducts({ on_offer: true, inventory_status: 'available', page_size: 5 })
@@ -89,18 +87,6 @@ function HomePage() {
     if (product.badge?.trim()) return product.badge.trim()
     return null
   }
-
-  const showToast = (message: string) => {
-    setToast(message)
-    if (toastTimer.current) window.clearTimeout(toastTimer.current)
-    toastTimer.current = window.setTimeout(() => setToast(null), 2200)
-  }
-
-  useEffect(() => {
-    return () => {
-      if (toastTimer.current) window.clearTimeout(toastTimer.current)
-    }
-  }, [])
 
   const refreshWishlist = () => {
     if (!isLoggedIn) {
@@ -421,7 +407,6 @@ function HomePage() {
       stockSource: product.stockSource === 'out' ? 'warehouse' : (product.stockSource ?? 'branch'),
     })
     setAddedId(product.id)
-    showToast(`${product.name} added to cart`)
     window.setTimeout(() => {
       setAddedId((prev) => (prev === product.id ? null : prev))
     }, 1200)
@@ -1080,15 +1065,6 @@ function HomePage() {
           </div>
         </div>
       </section>
-
-      {toast && (
-        <div className="home-toast" role="status" aria-live="polite">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M20 6 9 17l-5-5" />
-          </svg>
-          <span>{toast}</span>
-        </div>
-      )}
 
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: productJsonLd }} />
     </div>

@@ -414,7 +414,7 @@ function SupportManagement() {
 
               <div className="support-modal__group">
                 <h3>Conversation history</h3>{activeTicket.notes.map((note,index)=><article key={index}><strong>{note.author} · {note.isInternal ? 'Internal note' : 'Public reply'}</strong><small> · {note.time}</small><p>{note.message}</p></article>)}
-                <label>Reply visibility<select aria-label="Reply visibility" value={isInternal ? 'internal' : 'public'} onChange={e=>setIsInternal(e.target.value==='internal')}><option value="internal">Internal note — staff only</option><option value="public">Public reply — customer can see</option></select></label>
+                <label>Reply visibility<select aria-label="Reply visibility" value={isInternal ? 'internal' : 'public'} onChange={e=>setIsInternal(e.target.value==='internal')}><option value="internal">Internal note, staff only</option><option value="public">Public reply, customer can see</option></select></label>
                 <label htmlFor="support-note">{isInternal ? 'Internal note' : 'Public reply'}</label>
                 <textarea
                   id="support-note"

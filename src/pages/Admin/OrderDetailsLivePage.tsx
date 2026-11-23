@@ -1,3 +1,4 @@
+import { useAuth } from '../../context/AuthContext'
 import { recordDeliveryConfirmation, orderUpdateError, type DeliveryConfirmation } from '../../services/adminOrderService'
 import OrderStatusConfirmation from '../../components/OrderStatusConfirmation'
 import '../../styles/admin/RefundModal.css'
@@ -34,11 +35,7 @@ const STATUS_LABELS: Record<string, string> = {
   refunded: 'Refunded',
 }
 
-const STATUS_ACTION_LABELS: Record<string, string> = {
-  processing: 'Process order',
-  shipped: 'Dispatch order',
-  delivered: 'Mark delivered',
-}
+
 
 function buildTrackingSteps(order: AdminOrder) {
   const currentIndex = STATUS_FLOW.indexOf((order.status === 'paid' ? 'pending' : order.status) as FlowStatus)
@@ -54,12 +51,7 @@ function buildTrackingSteps(order: AdminOrder) {
   })
 }
 
-function nextOrderStatus(order: AdminOrder) {
-  if (order.status === 'pending' || order.status === 'paid') return 'processing'
-  if (order.status === 'processing') return 'shipped'
-  if (order.status === 'shipped') return 'delivered'
-  return null
-}
+
 
 function buildTimelineEntries(order: AdminOrder) {
   if (order.events.length > 0) {
@@ -89,6 +81,8 @@ function getInitials(name: string) {
 }
 
 function OrderDetailsLivePage({ backTo = '/admin/orders' }: { backTo?: string }) {
+  const { user } = useAuth()
+  const canRefund = user?.role === 'admin'
   const { id } = useParams<{ id: string }>()
   const [order, setOrder] = useState<AdminOrder | null>(null)
   const [loading, setLoading] = useState(true)
@@ -141,7 +135,7 @@ function OrderDetailsLivePage({ backTo = '/admin/orders' }: { backTo?: string })
   }
 
   const handleRefund = async () => {
-    if (!order) return
+    if (!canRefund || !order) return
     if (!actionNote.trim()) {
       setRefundReasonError(true)
       return
@@ -226,7 +220,6 @@ function OrderDetailsLivePage({ backTo = '/admin/orders' }: { backTo?: string })
   const flowIndex = STATUS_FLOW.indexOf((order.status === 'paid' ? 'pending' : order.status) as FlowStatus)
   const isTerminal = order.status === 'cancelled' || order.status === 'refunded'
   const timelineEntries = buildTimelineEntries(order)
-  const upcomingStatus = nextOrderStatus(order)
   const customerName = order.customer_name || `${order.shipping_first_name} ${order.shipping_last_name}`.trim() || 'Guest customer'
   const customerEmail = order.customer_email || order.shipping_email || '-'
   const customerPhone = order.customer_phone || order.shipping_phone || '-'
@@ -247,7 +240,7 @@ function OrderDetailsLivePage({ backTo = '/admin/orders' }: { backTo?: string })
           {!['cancelled', 'refunded', 'delivered'].includes(order.status) && (
             <button className="btn btn--outline btn--sm od-btn--cancel" type="button" onClick={() => setShowCancel(true)}>Cancel Order</button>
           )}
-          {order.payment_status === 'paid' && order.status !== 'refunded' && (
+          {canRefund && order.payment_status === 'paid' && order.status !== 'refunded' && (
             <button className="btn btn--primary btn--sm" type="button" onClick={() => setShowRefund(true)}>Record external refund</button>
           )}
         </div>
@@ -328,12 +321,7 @@ function OrderDetailsLivePage({ backTo = '/admin/orders' }: { backTo?: string })
               <p className="od-card__title">Manage order</p>
             </div>
             <div className="od-actions-panel">
-              {!upcomingStatus && <p className="od-manage-state">No further fulfilment actions.</p>}
-              {upcomingStatus && (
-                <button className="btn btn--primary btn--sm od-actions-panel__primary" type="button" disabled={isSaving} onClick={() => { setError(''); setPendingStatus(upcomingStatus) }}>
-                  {STATUS_ACTION_LABELS[upcomingStatus]}
-                </button>
-              )}
+              <p className="od-manage-state">Pharmacists process and fulfil orders. Use this page to oversee progress, payments, and staff notes.</p>
             </div>
             <div className="form-group od-note-form">
               <label htmlFor="admin-note">Add note</label>
@@ -500,7 +488,7 @@ function OrderDetailsLivePage({ backTo = '/admin/orders' }: { backTo?: string })
         </div>
       )}
 
-      {showRefund && (
+      {canRefund && showRefund && (
         <div className="modal-overlay" onClick={() => { setShowRefund(false); setRefundReasonError(false) }}>
           <Dialog busy={isSaving} onClose={() => { setShowRefund(false); setRefundReasonError(false) }} className="modal refund-modal" role="dialog" aria-modal="true" aria-labelledby="refund-modal-title" onClick={(event) => event.stopPropagation()}>
             <div className="modal__header">

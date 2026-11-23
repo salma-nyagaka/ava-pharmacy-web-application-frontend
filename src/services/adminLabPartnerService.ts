@@ -12,6 +12,8 @@ export interface AdminLabDocumentApi {
 }
 
 export interface AdminLabTechnicianApi {
+  activation_status?: string
+  account_active?: boolean
   id?: number
   user?: number | null
   user_name?: string
@@ -237,22 +239,44 @@ export const adminLabPartnerService = {
     return handleResponse<AdminLabApprovalQueueApi>(response)
   },
 
-  async downloadFacilityDocument(url: string, filename: string) {
-    const apiOrigin = new URL(API_BASE_URL).origin
+  async downloadDocument(url: string, filename: string) {
+    const apiOrigin = new URL(API_BASE_URL, window.location.origin).origin
     const target = new URL(url, apiOrigin)
     if (target.origin !== apiOrigin) {
       throw new AdminLabPartnerError('The document URL is outside the trusted Ava API.')
     }
-    const response = await apiFetch(target.toString(), { headers: { ...getAuthHeaders() } })
-    if (!response.ok) throw new AdminLabPartnerError('Unable to download the facility document.')
-    const objectUrl = URL.createObjectURL(await response.blob())
+    // Keep bytes intact and use the shared client's authenticated token refresh.
+    const response = await apiClient.get<Blob>(target.toString(), { responseType: 'blob' })
+    const disposition = String(response.headers['content-disposition'] ?? '')
+    const encoded = disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1]
+    const supplied = disposition.match(/filename="([^"]+)"|filename=([^;]+)/i)
+    let downloadName = supplied?.[1] || supplied?.[2]?.trim() || filename
+    if (encoded) {
+      try { downloadName = decodeURIComponent(encoded) } catch { /* Use the plain filename. */ }
+    }
+    if (!/\.[a-z0-9]{2,8}$/i.test(downloadName)) {
+      const extensions: Record<string, string> = { 'application/pdf': '.pdf', 'image/png': '.png', 'image/jpeg': '.jpg' }
+      downloadName += extensions[response.data.type] ?? ''
+    }
+    const objectUrl = URL.createObjectURL(response.data)
     const anchor = document.createElement('a')
     anchor.href = objectUrl
-    anchor.download = filename
+    anchor.download = downloadName.replace(/[\\/]/g, '_')
     document.body.appendChild(anchor)
     anchor.click()
     anchor.remove()
-    URL.revokeObjectURL(objectUrl)
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000)
+  },
+
+  async downloadFacilityDocument(url: string, filename: string) {
+    return adminLabPartnerService.downloadDocument(url, filename)
+  },
+
+  async createFacilityTest(id: number, payload: { name: string; category: string; price: number; turnaround: string; sample_type: string; description: string }) {
+    const response = await apiFetch(`${API_BASE_URL}/admin/lab/facilities/${id}/tests/`, {
+      method: 'POST', headers: jsonHeaders(), body: JSON.stringify(payload),
+    })
+    return handleResponse<AdminLaboratoryFacilityApi>(response)
   },
 
   async listFacilities() {
@@ -327,7 +351,7 @@ export const adminLabPartnerService = {
     const response = await apiFetch(`${API_BASE_URL}/admin/lab/partners/${id}/action/`, {
       method: 'POST',
       headers: jsonHeaders(),
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ ...payload, provision_account: payload.action === 'verify' }),
     })
     return handleResponse<AdminLabPartnerApi>(response)
   },

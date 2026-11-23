@@ -645,7 +645,7 @@ function PrescriptionHistoryPage() {
                       <li key={`${item.backendId || item.name}-${item.name}`} className="rx-approved-items__row">
                         <div>
                           <p className="rx-approved-items__name">{item.productName || item.name}</p>
-                          <p className="rx-approved-items__meta">{item.dose} · {item.frequency} · Qty {item.qty}</p>
+                          <p className="rx-approved-items__meta">{item.dose} · {item.frequency} · Qty {item.qty}</p>{item.administrationRoute && <p>Route: {item.administrationRoute}</p>}{item.instructions && <p>Instructions: {item.instructions}</p>}{item.isRefill && <p>Refill reminder every {item.refillInterval} {item.refillUnit}</p>}
                         </div>
                         {item.isPaidFor ? (
                           <span className="status-pill status-pill--success">Paid</span>

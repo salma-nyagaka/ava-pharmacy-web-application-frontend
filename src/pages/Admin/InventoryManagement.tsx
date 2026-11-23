@@ -998,6 +998,7 @@ function InventoryManagement({ embedded = false }: { embedded?: boolean }) {
                       <td>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.15rem' }}>
                           <span>{item.name}</span>
+                          <span className="cm-name-cell__id">Branch: {[...new Set((item.inventories || []).filter((row) => row.stock_quantity > 0).map((row) => row.store?.name || row.source_name || (row.location === 'warehouse' ? 'Warehouse' : 'Branch')))].join(', ') || 'No branch stock'}</span>
                           <span className="cm-name-cell__id">SKU {item.sku || '-'}</span>
                           <span className="cm-name-cell__id">Barcode {item.barcode || '-'}</span>
                         </div>

@@ -828,3 +828,42 @@
 
 .um-modal input[aria-invalid="true"], .pm-details input[aria-invalid="true"] { border-color: #dc5264; background: #fffafb; }
 .um-modal .um-field-error { margin: .35rem 0 0; font-size: .8rem; line-height: 1.4; color: #b42342; }
+
+/* Blue denotes normal staff creation actions; errors retain their own colours. */
+.um-modal, .uc-page {
+  --color-primary: #2563eb;
+  --color-primary-dark: #1d4ed8;
+  --color-primary-light: #eff6ff;
+}
+.um-modal .um-perm-tile--on, .uc-page .uc-perm-tile--on { background: #eff6ff; }
+.um-modal__field select {
+  width: 100%; padding: .55rem .85rem; border: 1px solid #e5e7eb;
+  border-radius: 8px; font: inherit; font-size: .8125rem; color: #111827; background: #fafafa;
+}
+.um-modal__field :is(input, select):focus,
+.uc-page :is(input, select, textarea):focus {
+  border-color: #2563eb; box-shadow: 0 0 0 3px rgb(37 99 235 / 12%); outline: none;
+}
+.um-modal .btn--primary, .uc-page .btn--primary { background: #2563eb; border-color: #2563eb; box-shadow: none; }
+.um-modal .btn--primary:hover, .uc-page .btn--primary:hover { background: #1d4ed8; border-color: #1d4ed8; }
+
+.pm-licence-review { padding:14px 16px; margin-bottom:14px; border:1px solid #bfdbfe; background:#f8faff; border-radius:12px; }
+.pm-licence-review__header { display:flex; justify-content:space-between; gap:12px; }
+.pm-licence-review h3 { margin:0 0 4px; color:#0f172a; }
+.pm-licence-review p { font-size:12px; color:#64748b; line-height:1.45; margin:4px 0 8px; }
+.pm-licence-review__header > span { color:#1d4ed8; font-size:11px; font-weight:600; white-space:nowrap; }
+.pm-licence-review dl { display:grid; gap:6px; margin:10px 0; }
+.pm-licence-review dl > div { display:flex; justify-content:space-between; gap:16px; font-size:12px; }
+.pm-licence-review dt { color:#64748b; }
+.pm-licence-review dd { margin:0; overflow-wrap:anywhere; text-align:right; }
+.pm-licence-review form { display:grid; gap:8px; margin-top:10px; }
+.pm-licence-review form > label { display:grid; gap:6px; font-size:12px; font-weight:600; }
+.pm-licence-review input:not([type=checkbox]) { padding:8px 10px; border:1px solid #cbd5e1; border-radius:6px; font:inherit; width:100%; }
+.pm-licence-review form > .pm-licence-review__check { display:flex; flex-direction:row; align-items:flex-start; line-height:1.4; gap:8px; font-weight:400; }
+.pm-licence-review input[type=checkbox] { margin-top:3px; accent-color:#2563eb; }
+
+.pm-details .pm-licence-review .btn { min-height:34px; padding:7px 12px; font-size:12px; border-radius:6px; width:fit-content; box-shadow:none; }
+.pm-details .pm-licence-review form > p { margin:0; font-size:11px; }
+.pm-details .pm-licence-review input[type=checkbox] { flex:0 0 15px; width:15px; height:15px; margin:1px 0 0; }
+.pm-details .pm-licence-review form > label { gap:4px; }
+.pm-details .pm-licence-review form > .pm-licence-review__check { gap:8px; }

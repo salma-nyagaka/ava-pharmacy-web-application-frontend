@@ -1,0 +1,20 @@
+.cart-added-overlay { position:fixed; inset:0; z-index:2000; display:flex; align-items:center; justify-content:center; padding:20px; background:rgb(15 23 42 / 50%); }
+.cart-added { position:relative; width:100%; max-width:620px; max-height:calc(100dvh - 40px); overflow:auto; background:white; border-radius:16px; padding:28px; box-shadow:0 24px 80px rgb(15 23 42 / 25%); color:#0b214d; }
+.cart-added__close { position:absolute; right:14px; top:10px; width:36px; height:36px; border:0; background:transparent; font-size:28px; color:#64748b; cursor:pointer; }
+.cart-added__heading { display:flex; align-items:center; gap:12px; padding-right:20px; }
+.cart-added__heading > span { display:grid; place-items:center; width:42px; height:42px; background:#ecfdf5; color:#15803d; border-radius:50%; font-size:24px; flex-shrink:0; }
+.cart-added h2 { margin:0 0 4px; font-size:22px; line-height:1.3; }
+.cart-added__heading p { margin:0; font-size:13px; color:#64748b; }
+.cart-added__product { display:flex; align-items:center; gap:20px; border-block:1px solid #e2e8f0; padding:22px 0; margin:22px 0; }
+.cart-added__product img { width:96px; height:96px; object-fit:contain; border:1px solid #e2e8f0; border-radius:8px; padding:6px; background:white; }
+.cart-added h3 { margin:0; font-size:15px; line-height:1.5; overflow-wrap:anywhere; }
+.cart-added__product p { font-size:12px; color:#64748b; margin:8px 0; }
+.cart-added__product strong { font-size:14px; }
+.cart-added__actions { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+.cart-added__actions button { min-height:44px; padding:12px; border-radius:8px; font:inherit; font-size:14px; font-weight:600; cursor:pointer; }
+.cart-added__checkout { background:#e81750; color:white; border:1px solid #e81750; }
+.cart-added__checkout:hover { background:#cc1043; }
+.cart-added__continue { color:#0b214d; background:white; border:1px solid #cbd5e1; }
+.cart-added__continue:hover { background:#f8fafc; }
+.cart-added button:focus-visible { outline:2px solid #2563eb; outline-offset:3px; }
+@media(max-width:480px) { .cart-added { padding:22px 18px; } .cart-added__actions { grid-template-columns:1fr; } .cart-added h2 { font-size:19px; } .cart-added__product { gap:12px; } .cart-added__product img { width:76px; height:76px; } }
