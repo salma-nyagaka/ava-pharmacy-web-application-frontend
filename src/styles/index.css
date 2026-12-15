@@ -247,7 +247,7 @@ input, textarea, select {
 :is(.admin-layout__main, .portal-shell__main) {
   background: var(--dashboard-page-bg);
   color: var(--dashboard-text-body);
-  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-family: var(--workspace-font, 'Plus Jakarta Sans'), -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   font-size: var(--dashboard-font-base);
   line-height: var(--dashboard-lh-base);
 }
@@ -255,7 +255,7 @@ input, textarea, select {
 :is(.admin-layout__main, .portal-shell__main) h1,
 :is(.admin-layout__main, .portal-shell__main) h2,
 :is(.admin-layout__main, .portal-shell__main) h3 {
-  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-family: var(--workspace-font, 'Plus Jakarta Sans'), -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   letter-spacing: -0.01em;
 }
 

@@ -1043,3 +1043,18 @@
   .layout--signin .login-field__input-wrap input { padding-block: 10px; }
   .layout--signin .login-submit { padding-block: 10px; }
 }
+
+/* One focus treatment replaces the competing global outline and pink border. */
+.login-page .login-field__input-wrap :is(input,select):is(:focus,:focus-visible) {
+  outline:none !important;
+  border-color:#2563eb;
+  box-shadow:0 0 0 3px rgb(37 99 235 / 14%);
+}
+.login-page .login-field__input-wrap :is(input,select)[aria-invalid="true"]:is(:focus,:focus-visible) {
+  border-color:#dc2626;
+  box-shadow:0 0 0 3px rgb(220 38 38 / 12%);
+}
+.login-actions { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:12px; align-items:stretch; }
+.login-actions :is(.login-submit,.login-guest) { display:flex; align-items:center; justify-content:center; min-width:0; min-height:46px; margin:0; padding:10px 8px; box-sizing:border-box; white-space:nowrap; font-size:clamp(.75rem,1.5vw,.9375rem); line-height:1.5; }
+.login-actions .login-guest { border-color:#cbd5e1; color:#0b214d; }
+.login-actions .login-guest:hover { border-color:#2563eb; color:#1d4ed8; background:#eff6ff; }

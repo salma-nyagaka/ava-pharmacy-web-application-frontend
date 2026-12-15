@@ -1,8 +1,11 @@
-import { useAdminRecordStats } from '../../hooks/useAdminRecordStats'
+import { isOwnChatMessage } from '../../utils/chatMessageOwnership'
+import { useSupportRead } from '../../hooks/useSupportRead'
 import { formatStatus } from '../../utils/formatStatus'
 import Dialog from '../../components/Dialog/Dialog'
-import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { createPortal } from 'react-dom'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { useAuth } from '../../context/AuthContext'
 import { logAdminAction } from '../../data/adminAudit'
 import { SupportPriority, SupportStatus, SupportTicket } from '../../data/support'
 import { supportService } from '../../services/supportService'
@@ -20,6 +23,20 @@ const priorityOrder: Record<SupportPriority, number> = {
 }
 
 function SupportManagement() {
+  const { user } = useAuth()
+  const [params, setParams] = useSearchParams()
+  const [loaded, setLoaded] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
+  const [updateBusy, setUpdateBusy] = useState(false)
+  const [notice, setNotice] = useState('')
+  const [actionError, setActionError] = useState('')
+  const [assigneeError, setAssigneeError] = useState('')
+  const pending = useRef(false)
+  const chatRef = useRef<HTMLDivElement>(null)
+  const followLatest = useRef(true)
+  const lastChat = useRef<number | null>(null)
+  const fetching = useRef(false)
+  const version = useRef(0)
   const [tickets, setTickets] = useState<SupportTicket[]>([])
   const [searchTerm, setSearchTerm] = useState('')
   const [selectedStatus, setSelectedStatus] = useState<'all' | SupportStatus>('all')
@@ -27,22 +44,48 @@ function SupportManagement() {
   const [quickFilter, setQuickFilter] = useState<'all' | 'unassigned' | 'high'>('all')
   const [currentPage, setCurrentPage] = useState(1)
   const [activeTicket, setActiveTicket] = useState<SupportTicket | null>(null)
-  const [isInternal, setIsInternal] = useState(true)
+  useSupportRead(activeTicket?.backendId, Math.max(0, ...(activeTicket?.notes.map(note => note.id || 0) ?? [])))
+  const composerRef = useRef<HTMLTextAreaElement>(null)
+
+  const [isInternal, setIsInternal] = useState(false)
   const [noteBusy, setNoteBusy] = useState(false)
   const [internalNote, setInternalNote] = useState('')
   const [assigneeOptions, setAssigneeOptions] = useState<Array<{ id: number; name: string }>>([])
   const [loadError, setLoadError] = useState('')
 
-  useEffect(() => {
-    void Promise.all([supportService.list(), adminUserService.listUsers()])
-      .then(([response, users]) => {
-        setTickets(response.data)
-        setAssigneeOptions(users
-          .filter((user) => user.role === 'admin' && user.is_active !== false && user.status !== 'suspended')
-          .map((user) => ({ id: user.id, name: user.full_name || user.name || user.email })))
-      })
-      .catch(() => setLoadError('Unable to load support tickets. Please try again.'))
+  const refreshTickets = useCallback(async () => {
+    if (fetching.current || pending.current) return
+    fetching.current = true; setRefreshing(true)
+    const requestedVersion = version.current
+    try { const data = (await supportService.list()).data; if (requestedVersion === version.current) { setTickets(data); setLoadError('') } }
+    catch { setLoadError('Unable to refresh tickets. The current list is preserved. Please try again.') }
+    finally { fetching.current = false; setLoaded(true); setRefreshing(false) }
   }, [])
+  useEffect(() => {
+    void refreshTickets()
+    void adminUserService.listUsers().then(users => setAssigneeOptions(users.filter(item => item.role === 'admin' && item.is_active !== false && item.status !== 'suspended').map(item => ({ id: item.id, name: item.full_name || item.name || item.email })))).catch(() => setAssigneeError('Unable to load staff assignments. You can still read and reply to tickets.'))
+    const update = () => { if (document.visibilityState === 'visible') void refreshTickets() }
+    const timer = window.setInterval(update, 15000)
+    window.addEventListener('focus', update)
+    window.addEventListener('online', update)
+    return () => { window.clearInterval(timer); window.removeEventListener('focus', update); window.removeEventListener('online', update) }
+  }, [refreshTickets])
+  useEffect(() => { setInternalNote(''); setIsInternal(false); setActionError(''); setNotice('') }, [activeTicket?.backendId])
+  useEffect(() => {
+    const log = chatRef.current
+    if (!log || !activeTicket) return
+    if (lastChat.current !== activeTicket.backendId || followLatest.current) {
+      log.scrollTop = log.scrollHeight
+      followLatest.current = true
+    }
+    lastChat.current = activeTicket.backendId
+  }, [activeTicket?.backendId, activeTicket?.notes.length])
+  useEffect(() => {
+    const id = Number(params.get('ticket'))
+    if (id) setActiveTicket(tickets.find(item => item.backendId === id) ?? null)
+  }, [params, tickets])
+  const openTicket = (ticket: SupportTicket) => { setActiveTicket(ticket); setParams(current => { const next = new URLSearchParams(current); next.set('ticket', String(ticket.backendId)); return next }) }
+  const closeTicket = () => { if (pending.current) return; setActiveTicket(null); setParams(current => { const next = new URLSearchParams(current); next.delete('ticket'); return next }) }
 
   useEffect(() => {
     setCurrentPage(1)
@@ -59,8 +102,8 @@ function SupportManagement() {
     const filtered = tickets.filter((ticket) => {
       const matchesQuickFilter =
         quickFilter === 'all' ||
-        (quickFilter === 'unassigned' && ticket.assignedTo === 'Unassigned') ||
-        (quickFilter === 'high' && ticket.priority === 'High')
+        (quickFilter === 'unassigned' && !ticket.assignedToId && ticket.status !== 'Resolved') ||
+        (quickFilter === 'high' && ticket.priority === 'High' && ticket.status !== 'Resolved')
       const matchesStatus = selectedStatus === 'all' || ticket.status === selectedStatus
       const matchesPriority = selectedPriority === 'all' || ticket.priority === selectedPriority
       if (!query) return matchesQuickFilter && matchesStatus && matchesPriority
@@ -80,8 +123,9 @@ function SupportManagement() {
   const startIndex = (currentPage - 1) * PAGE_SIZE
   const pagedTickets = filteredTickets.slice(startIndex, startIndex + PAGE_SIZE)
 
-  const { count: databaseCount } = useAdminRecordStats('support', 'all', tickets)
-
+  const counts: Record<string, number> = { total: tickets.length, open: tickets.filter(item => item.status === 'Open').length, inProgress: tickets.filter(item => item.status === 'In Progress').length, unassigned: tickets.filter(item => !item.assignedToId && item.status !== 'Resolved').length, highPriority: tickets.filter(item => item.priority === 'High' && item.status !== 'Resolved').length }
+  const databaseCount = (key: string) => loaded ? counts[key] ?? 0 : '…'
+  useEffect(() => { setCurrentPage(current => Math.min(current, totalPages)) }, [totalPages])
 
   const quickCounts = { all: databaseCount('total'), unassigned: databaseCount('unassigned'), high: databaseCount('highPriority') }
 
@@ -102,41 +146,46 @@ function SupportManagement() {
     setSelectedPriority('all')
   }
 
-  const updateTicket = (ticketId: string, updates: Partial<SupportTicket>, detail: string) => {
-    const ticket = tickets.find((item) => item.id === ticketId)
-    if (!ticket) return
-    void supportService.update(ticket.backendId, updates)
-      .then((response) => {setTickets(response.data);logAdminAction({action:'Update support ticket',entity:'Support',entityId:ticketId,detail})})
-      .catch(() => setLoadError('Unable to update the support ticket.'))
+  const updateTicket = async (ticketId: string, updates: Partial<SupportTicket>, detail: string) => {
+    const ticket = tickets.find(item => item.id === ticketId)
+    if (!ticket || pending.current) return
+    pending.current = true; version.current += 1; setUpdateBusy(true); setActionError(''); setNotice('')
+    try {
+      const updated = await supportService.save(ticket.backendId, updates)
+      setTickets(current => current.map(item => item.backendId === updated.backendId ? updated : item))
+      setNotice('Ticket updated successfully.')
+      logAdminAction({ action: 'Update support ticket', entity: 'Support', entityId: ticketId, detail })
+    } catch { setActionError('Unable to update this ticket. Please try again.') }
+    finally { pending.current = false; setUpdateBusy(false) }
   }
-
-  const addInternalNote = () => {
-    if (!activeTicket || !internalNote.trim()) return
-    const message = internalNote.trim()
-    const note = {
-      time: new Date().toLocaleString(),
-      author: 'Admin User',
-      message, isInternal,
-    }
-    setNoteBusy(true)
-    void supportService.appendNote(activeTicket.backendId, note)
-      .then((response) => {setTickets(response.data);setInternalNote('');logAdminAction({action:'Add support note',entity:'Support',entityId:activeTicket.id,detail:isInternal?'Internal staff note added':'Public reply added'})})
-      .catch(() => setLoadError('Unable to add the support note.'))
-      .finally(() => setNoteBusy(false))
+  const addInternalNote = async () => {
+    if (!activeTicket || !internalNote.trim() || pending.current) return
+    followLatest.current = true
+    pending.current = true; version.current += 1; setNoteBusy(true); setActionError(''); setNotice('')
+    try {
+      const updated = await supportService.reply(activeTicket.backendId, internalNote.trim(), isInternal)
+      setTickets(current => current.map(item => item.backendId === updated.backendId ? updated : item))
+      setInternalNote(''); setNotice(isInternal ? 'Internal note saved. Only staff can see it.' : 'Reply sent. The customer can see it in their support conversation.')
+      logAdminAction({ action: 'Add support note', entity: 'Support', entityId: activeTicket.id, detail: isInternal ? 'Internal staff note added' : 'Public reply added' })
+    } catch { setActionError('Your message could not be saved. Your draft is preserved; please try again.') }
+    finally { pending.current = false; setNoteBusy(false); window.setTimeout(() => composerRef.current?.focus(), 0) }
   }
 
   return (
     <div className="category-management admin-page support-management">
       <div className="category-management__header">
         <div className="cm-title-group">
-          <h1>Support & Escalations</h1>
-          <p className="cm-title-sub">Prioritize tickets, assign owners, and keep resolution on track.</p>
+          <h1>Customer support</h1>
+          <p className="cm-title-sub">Review customer requests, send replies and manage resolutions. Updates automatically every 30 seconds.</p>
         </div>
         <div className="category-management__actions">
+          <button className="btn btn--outline btn--sm" type="button" onClick={() => void refreshTickets()} disabled={refreshing || noteBusy || updateBusy}>{refreshing ? 'Refreshing…' : 'Refresh tickets'}</button>
           <button className="btn btn--outline btn--sm" type="button" onClick={()=>{const escape=(v:string)=>'"'+(/^[=+@-]/.test(v)?"'":'')+v.replace(/"/g,'""')+'"';const csv=[['Reference','Subject','Status','Priority'],...tickets.map(t=>[t.id,t.subject,t.status,t.priority])].map(row=>row.map(escape).join(',')).join('\n');const url=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));const link=document.createElement('a');link.href=url;link.download='support-tickets.csv';link.click();URL.revokeObjectURL(url)}}>Export</button>
           <Link className="btn btn--outline btn--sm" to="/admin/settings">Support settings</Link>
         </div>
       </div>
+      {!activeTicket && actionError && <p className="admin-alert admin-alert--error" role="alert">{actionError}</p>}
+      {!activeTicket && notice && <p className="support-notice" role="status">{notice}</p>}
       {loadError && <div className="admin-alert admin-alert--error" role="alert">{loadError}</div>}
 
       <div className="cm-kpi-grid">
@@ -260,7 +309,7 @@ function SupportManagement() {
                   <div className="support-reference">
                     <span className="support-reference__channel">{ticket.channel}</span>
                     {ticket.channel === 'Order' && (
-                      <Link to={`/admin/orders/${ticket.referenceId}`}>{ticket.referenceId}</Link>
+                      (/^\d+$/.test(ticket.referenceId) ? <Link to={`/admin/orders/${ticket.referenceId}`}>{ticket.referenceId}</Link> : <span>{ticket.referenceId || 'Not provided'}</span>)
                     )}
                     {ticket.channel !== 'Order' && <span>{ticket.referenceId}</span>}
                   </div>
@@ -281,16 +330,16 @@ function SupportManagement() {
                 </td>
                 <td>
                   <div className="cm-row-actions">
-                    <button className="cm-row-btn cm-row-btn--edit" type="button" onClick={() => setActiveTicket(ticket)}>
-                      View
+                    <button className="cm-row-btn cm-row-btn--edit" type="button" disabled={noteBusy || updateBusy} onClick={() => openTicket(ticket)}>
+                      View &amp; reply
                     </button>
-                    {ticket.status !== 'In Progress' && (
-                      <button className="cm-row-btn cm-row-btn--edit" type="button" onClick={() => updateTicket(ticket.id, { status: 'In Progress' }, 'Moved to In Progress')}>
+                    {ticket.status === 'Open' && (
+                      <button className="cm-row-btn cm-row-btn--edit" type="button" disabled={noteBusy || updateBusy} onClick={() => void updateTicket(ticket.id, { status: 'In Progress' }, 'Moved to In Progress')}>
                         Start
                       </button>
                     )}
                     {ticket.status !== 'Resolved' && (
-                      <button className="cm-row-btn cm-row-btn--edit" type="button" onClick={() => updateTicket(ticket.id, { status: 'Resolved' }, 'Marked as Resolved')}>
+                      <button className="cm-row-btn cm-row-btn--edit" type="button" disabled={noteBusy || updateBusy} onClick={() => void updateTicket(ticket.id, { status: 'Resolved' }, 'Marked as Resolved')}>
                         Resolve
                       </button>
                     )}
@@ -300,7 +349,7 @@ function SupportManagement() {
             ))}
             {pagedTickets.length === 0 && (
               <tr>
-                <td colSpan={8} className="support-empty">No tickets match your filters.</td>
+                <td colSpan={8} className="support-empty">{!loaded ? 'Loading support requests…' : hasFilters ? 'No requests match your filters.' : 'No customer requests yet. New requests will appear here automatically.'}</td>
               </tr>
             )}
           </tbody>
@@ -347,14 +396,40 @@ function SupportManagement() {
         </div>
       )}
 
-      {activeTicket && (
-        <div className="support-modal-overlay" onClick={() => setActiveTicket(null)}>
-          <Dialog busy={noteBusy} onClose={() => setActiveTicket(null)} className="support-modal" onClick={(event) => event.stopPropagation()}>
+      {activeTicket && createPortal(
+        <div className="support-modal-overlay support-management support-chat-overlay" onClick={closeTicket}>
+          <Dialog busy={noteBusy || updateBusy} onClose={closeTicket} className="support-modal support-modal--chat" role="dialog" aria-modal="true" aria-labelledby="support-ticket-title" onClick={(event) => event.stopPropagation()}>
             <div className="support-modal__header">
-              <h2>{activeTicket.id}</h2>
-              <button aria-label="Close dialog" className="support-modal__close" type="button" onClick={() => setActiveTicket(null)}>×</button>
+              <div><h2 id="support-ticket-title">{activeTicket.id}</h2><p>{activeTicket.subject}</p></div>
+              <button aria-label="Close dialog" className="support-modal__close" type="button" onClick={closeTicket}>×</button>
             </div>
             <div className="support-modal__content">
+              {actionError && <p className="admin-alert admin-alert--error" role="alert">{actionError}</p>}
+              {notice && <p className="support-notice" role="status">{notice}</p>}
+              {assigneeError && <p role="alert">{assigneeError}</p>}
+              <div className="support-chat-layout">
+                <section className="support-chat" aria-label="Customer conversation">
+                  <div className="support-chat__bar"><div><span className="support-chat__avatar" aria-hidden="true">{activeTicket.customer.slice(0, 1).toUpperCase() || 'C'}</span><div><strong>{activeTicket.customer}</strong><small>{activeTicket.email}</small></div></div><button type="button" className="support-chat__latest" onClick={() => { followLatest.current = true; chatRef.current?.scrollTo({ top: chatRef.current.scrollHeight, behavior: 'smooth' }) }}>Latest messages ↓</button></div>
+                  <div className="support-chat__messages" ref={chatRef} tabIndex={0} role="log" aria-label="Message history" aria-live="polite" onScroll={event => { const log = event.currentTarget; followLatest.current = log.scrollHeight - log.scrollTop - log.clientHeight < 80 }}>
+                    <div className="support-chat__start"><strong>Conversation started</strong><span>{activeTicket.createdAt}</span></div>
+                    {activeTicket.notes.length === 0 && <div className="support-chat__empty"><strong>No messages yet</strong><p>Send a reply below to begin helping this customer.</p></div>}
+                    {activeTicket.notes.map((note, index) => {
+                      const fromCustomer = note.authorId && activeTicket.customerId ? note.authorId === activeTicket.customerId : note.author === activeTicket.customer
+                      const own = isOwnChatMessage(note.authorId, user?.id, note.author, user?.name)
+                      return <article key={note.id ?? `${note.time}-${index}`} data-chat-side={own ? 'outgoing' : 'incoming'} className={`support-chat__message ${note.isInternal ? 'support-chat__message--internal' : fromCustomer ? 'support-chat__message--customer' : 'support-chat__message--team'}`}>
+                        <div className="support-chat__message-meta"><strong>{own ? 'You' : note.author}</strong><span>{note.isInternal ? 'Staff only' : fromCustomer ? 'Customer' : 'Support team'}</span></div>
+                        <p>{note.message}</p><time dateTime={note.createdAt}>{note.time}</time>
+                      </article>
+                    })}
+                  </div>
+                  <form className={`support-chat__composer ${isInternal ? 'support-chat__composer--internal' : ''}`} onSubmit={event => { event.preventDefault(); void addInternalNote() }}>
+                    <div className="support-chat__modes" role="group" aria-label="Message visibility"><button type="button" aria-pressed={!isInternal} onClick={() => setIsInternal(false)} disabled={noteBusy || updateBusy}>Reply to customer</button><button type="button" aria-pressed={isInternal} onClick={() => setIsInternal(true)} disabled={noteBusy || updateBusy}>Internal note</button></div>
+                    <label htmlFor="support-note">{isInternal ? 'Only your team can see this note' : 'This message will be sent to the customer'}</label>
+                    <textarea id="support-note" ref={composerRef} rows={3} maxLength={10000} readOnly={noteBusy || updateBusy} value={internalNote} onChange={event => setInternalNote(event.target.value)} onKeyDown={event => { if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') { event.preventDefault(); void addInternalNote() } }} placeholder={isInternal ? 'Write a staff-only note…' : `Reply to ${activeTicket.customer.split(' ')[0]}…`} />
+                    <div className="support-chat__send-row"><small>Ctrl / ⌘ + Enter to send</small><button type="submit" className="btn btn--primary btn--sm" disabled={noteBusy || updateBusy || !internalNote.trim()}>{noteBusy ? 'Sending…' : isInternal ? 'Save note' : 'Send reply'} <span aria-hidden="true">↑</span></button></div>
+                  </form>
+                </section>
+                <aside className="support-chat-details" aria-label="Ticket details and assignment"><h3>Ticket details</h3>
               <div className="support-modal__summary">
                 <div>
                   <p className="support-modal__label">Subject</p>
@@ -378,7 +453,7 @@ function SupportManagement() {
                 <div className="support-modal__group">
                   <label htmlFor="support-assignee">Assign to</label>
                   <select
-                    id="support-assignee"
+                    id="support-assignee" disabled={noteBusy || updateBusy || Boolean(assigneeError)}
                     value={activeTicket.assignedToId ?? ''}
                     onChange={(event) => {
                       const assignedToId = event.target.value ? Number(event.target.value) : null
@@ -395,7 +470,7 @@ function SupportManagement() {
                 <div className="support-modal__group">
                   <label htmlFor="support-status">Status</label>
                   <select
-                    id="support-status"
+                    id="support-status" disabled={noteBusy || updateBusy}
                     value={activeTicket.status}
                     onChange={(event) =>
                       updateTicket(
@@ -412,30 +487,22 @@ function SupportManagement() {
                 </div>
               </div>
 
-              <div className="support-modal__group">
-                <h3>Conversation history</h3>{activeTicket.notes.map((note,index)=><article key={index}><strong>{note.author} · {note.isInternal ? 'Internal note' : 'Public reply'}</strong><small> · {note.time}</small><p>{note.message}</p></article>)}
-                <label>Reply visibility<select aria-label="Reply visibility" value={isInternal ? 'internal' : 'public'} onChange={e=>setIsInternal(e.target.value==='internal')}><option value="internal">Internal note, staff only</option><option value="public">Public reply, customer can see</option></select></label>
-                <label htmlFor="support-note">{isInternal ? 'Internal note' : 'Public reply'}</label>
-                <textarea
-                  id="support-note"
-                  rows={3}
-                  value={internalNote}
-                  onChange={(event) => setInternalNote(event.target.value)}
-                  placeholder="Add handling notes or next steps."
-                />
-                <button className="btn btn--outline btn--sm support-note-btn" type="button" disabled={noteBusy || !internalNote.trim()} onClick={addInternalNote}>
-                  Add note
-                </button>
+              <div className="support-modal__row">
+                <div className="support-modal__group"><label htmlFor="support-priority">Priority</label><select id="support-priority" value={activeTicket.priority} disabled={noteBusy || updateBusy} onChange={event => void updateTicket(activeTicket.id, { priority: event.target.value as SupportPriority }, `Priority changed to ${event.target.value}`)}><option>Low</option><option>Medium</option><option>High</option></select></div>
+                <div className="support-modal__group"><label>Ownership</label><button className="btn btn--outline btn--sm" type="button" disabled={noteBusy || updateBusy || activeTicket.assignedToId === user?.id} onClick={() => { if (user) void updateTicket(activeTicket.id, { assignedToId: Number(user.id) }, 'Assigned ticket to self') }}>{activeTicket.assignedToId === user?.id ? 'Assigned to you' : 'Assign to me'}</button></div>
+              </div>
+                </aside>
               </div>
 
             </div>
-            <div className="support-modal__footer">
-              <button className="btn btn--outline btn--sm" type="button" onClick={() => setActiveTicket(null)}>
+            <div className="support-modal__footer support-chat__footer">
+              <button className="btn btn--outline btn--sm" type="button" onClick={closeTicket}>
                 Close
               </button>
             </div>
           </Dialog>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   )

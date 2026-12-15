@@ -1,13 +1,16 @@
+import PrescriptionClarificationChat from '../../components/PrescriptionClarificationChat'
+import { buildClarificationThread } from '../../utils/prescriptionConversation'
 import { fetchProducts, type Product } from '../../services/productService'
 import { preferredScrollBehavior } from '../../utils/motion'
 import Dialog from '../../components/Dialog/Dialog'
-import { FormEvent, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { TurnstileChallenge } from '../../components/Security/TurnstileChallenge'
 import { useAuth } from '../../context/AuthContext'
-import { PrescriptionClarificationMessage, PrescriptionRecord, PrescriptionStatus } from '../../data/prescriptions'
+import { PrescriptionRecord, PrescriptionStatus } from '../../data/prescriptions'
 import { resolveMediaUrl } from '../../lib/apiClient'
-import { prescriptionService } from '../../services/prescriptionService'
+import { prescriptionService, type PrescriptionUploadItem } from '../../services/prescriptionService'
+import { mergePrescriptionFiles } from '../../utils/prescriptionFiles'
 import { isBotChallengeEnabled } from '../../services/botProtectionService'
 import '../../styles/pages/ConsultationPage.css'
 import '../../styles/pages/AccountConsultationsPage.css'
@@ -18,15 +21,15 @@ type SourceFilter = 'all' | 'upload' | 'doctor' | 'pediatrician'
 type StatusFilter = 'all' | PrescriptionStatus
 
 const SOURCE_TABS: readonly { key: SourceFilter; label: string }[] = [
-  { key: 'all', label: 'All' },
-  { key: 'upload', label: 'Uploaded Prescription' },
-  { key: 'doctor', label: 'Doctor Prescription' },
-  { key: 'pediatrician', label: 'Pediatrician Prescription' },
+  { key: 'all', label: 'All prescriptions' },
+  { key: 'upload', label: 'Uploaded by you' },
+  { key: 'doctor', label: 'From a doctor' },
+  { key: 'pediatrician', label: 'From a pediatrician' },
 ]
 const STATUS_FILTERS: readonly { key: StatusFilter; label: string }[] = [
-  { key: 'all', label: 'All status' },
-  { key: 'Pending', label: 'Pending' },
-  { key: 'Clarification', label: 'Clarification' },
+  { key: 'all', label: 'All statuses' },
+  { key: 'Pending', label: 'Pending review' },
+  { key: 'Clarification', label: 'Needs clarification' },
   { key: 'Approved', label: 'Approved' },
   { key: 'Rejected', label: 'Rejected' },
 ]
@@ -103,36 +106,6 @@ function formatFileLabel(value: string, index: number) {
   return name || `Prescription file ${index + 1}`
 }
 
-function buildClarificationThread(rx: PrescriptionRecord): PrescriptionClarificationMessage[] {
-  const messages = [...rx.clarificationMessages]
-  const hasPharmacyMessage = messages.some((entry) => entry.senderRole === 'pharmacist' || entry.senderRole === 'admin' || entry.senderRole === 'system')
-  if (hasPharmacyMessage) return messages
-
-  const auditGuidance = rx.audit.find((entry) => entry.action.toLowerCase().includes('clarification requested'))
-  if (auditGuidance) {
-    const [, senderPart = '', messagePart = ''] = auditGuidance.action.match(/^Clarification requested by ([^:]+):?\s*(.*)$/i) || []
-    messages.unshift({
-      id: -1,
-      senderRole: 'pharmacist',
-      senderName: senderPart || rx.pharmacist,
-      senderDisplay: senderPart || rx.pharmacist || 'Pharmacist',
-      message: messagePart || auditGuidance.action,
-      createdAt: auditGuidance.time,
-    })
-  } else if (rx.clarificationMessage) {
-    messages.unshift({
-      id: -1,
-      senderRole: 'pharmacist',
-      senderName: rx.pharmacist,
-      senderDisplay: rx.pharmacist || 'Pharmacist',
-      message: rx.clarificationMessage,
-      createdAt: rx.submitted,
-    })
-  }
-
-  return messages
-}
-
 function rejectionReason(rx: PrescriptionRecord) {
   if (rx.status !== 'Rejected') return ''
   if (rx.pharmacistNotes?.trim()) return rx.pharmacistNotes.trim()
@@ -141,18 +114,6 @@ function rejectionReason(rx: PrescriptionRecord) {
   if (!auditReason) return ''
   const [, reason = ''] = auditReason.action.match(/rejected by [^:]+:?\s*(.*)$/i) || []
   return reason.trim() || auditReason.action
-}
-
-function formatThreadTime(value: string) {
-  if (!value) return ''
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return value
-  return date.toLocaleString('en-KE', {
-    day: 'numeric',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
 }
 
 function PrescriptionUploadPage() {
@@ -170,21 +131,50 @@ function PrescriptionUploadPage() {
   const [challengeToken, setChallengeToken] = useState('')
   const [challengeResetKey, setChallengeResetKey] = useState(0)
   const challengeRequired = isBotChallengeEnabled()
-  const [selectedRxProduct, setSelectedRxProduct] = useState<Product | null>(null)
+  const [selectedRxProducts, setSelectedRxProducts] = useState<PrescriptionUploadItem[]>(() => {
+    const name = searchParams.get('product_name')?.trim() || ''
+    const productId = Number(searchParams.get('product_id'))
+    const variantId = Number(searchParams.get('variant_id'))
+    return name && Number.isSafeInteger(productId) && productId > 0 && Number.isSafeInteger(variantId) && variantId > 0
+      ? [{ name, productId, variantId, quantity: 1 }]
+      : []
+  })
   const [rxSearch, setRxSearch] = useState('')
   const [rxProducts, setRxProducts] = useState<Product[]>([])
   const [rxSearchError, setRxSearchError] = useState('')
+  const [rxSearchLoading, setRxSearchLoading] = useState(false)
+  const [rxOptionsOpen, setRxOptionsOpen] = useState(false)
+  const [rxActiveOption, setRxActiveOption] = useState(-1)
   useEffect(() => {
     let live = true
+    setRxProducts([])
+    setRxSearchError('')
+    setRxActiveOption(-1)
+    if (!rxSearch.trim() || !rxOptionsOpen) { setRxSearchLoading(false); return }
+    setRxSearchLoading(true)
     const timer = window.setTimeout(() => {
-      void fetchProducts({ search: rxSearch, requires_prescription: true, page_size: 30 }).then(data => { if (live) { setRxProducts(data.data); setRxSearchError('') } }).catch(() => { if (live) setRxSearchError('Unable to load prescription products. Try again.') })
-    }, 300)
+      void fetchProducts({ search: rxSearch.trim(), requires_prescription: true, page_size: 30 })
+        .then(data => { if (live) setRxProducts(data.data) })
+        .catch(() => { if (live) setRxSearchError('Unable to load prescription products. Try typing again.') })
+        .finally(() => { if (live) setRxSearchLoading(false) })
+    }, 200)
     return () => { live = false; window.clearTimeout(timer) }
-  }, [rxSearch])
-  const requestedProductName = selectedRxProduct?.name || searchParams.get('product_name')?.trim() || ''
-  const requestedProductId = selectedRxProduct?.product_id || Number(searchParams.get('product_id') || 0) || null
-  const requestedVariantId = selectedRxProduct?.id || Number(searchParams.get('variant_id') || 0) || null
-  const [showUploadForm, setShowUploadForm] = useState(Boolean(requestedProductName))
+  }, [rxSearch, rxOptionsOpen])
+  const selectRxProduct = (product: Product) => {
+    if (!product.product_id) {
+      setRxSearchError('This medicine could not be selected. Please choose another result.')
+      return
+    }
+    const selected = { name: product.name, productId: product.product_id, variantId: product.variant_id || product.id, quantity: 1 }
+    setSelectedRxProducts((current) => current.some((item) => item.variantId === selected.variantId) ? current : [...current, selected])
+    setRxSearch('')
+    setRxProducts([])
+    setUploadError('')
+    setRxOptionsOpen(false)
+    setRxActiveOption(-1)
+  }
+  const requestedProductName = selectedRxProducts.map((item) => item.name).join(', ')
+  const [showUploadForm, setShowUploadForm] = useState(Boolean(searchParams.get('product_name')?.trim()))
   const [prescriptions, setPrescriptions] = useState<PrescriptionRecord[]>([])
   const [isLoadingPrescriptions, setIsLoadingPrescriptions] = useState(true)
   const [loadError, setLoadError] = useState('')
@@ -193,7 +183,6 @@ function PrescriptionUploadPage() {
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({})
   const [sendingReplyId, setSendingReplyId] = useState<number | null>(null)
-  const [replyNotice, setReplyNotice] = useState<Record<string, string>>({})
   const [activeRx, setActiveRx] = useState<PrescriptionRecord | null>(null)
 
   const [isEditing, setIsEditing] = useState(false)
@@ -345,25 +334,23 @@ function PrescriptionUploadPage() {
   }, [activeRx, prescriptions])
 
   const addFiles = (files: File[]) => {
-    if (!requestedProductId || !requestedVariantId) { setUploadError('Select the prescription product before attaching files.'); return }
-    if (files.some((file) => !['application/pdf', 'image/jpeg', 'image/png'].includes(file.type))) {
-      setUploadError('Unsupported file type. Please upload a PDF, JPG, or PNG file.')
-      return
+    if (!selectedRxProducts.length) { setUploadError('Select at least one prescription medicine before attaching files.'); return }
+    try {
+      setUploadedFiles(mergePrescriptionFiles(uploadedFiles, files))
+      setUploadError('')
+    } catch (error) {
+      setUploadError((error as Error).message)
     }
-    if (files.some((file) => file.size > 5 * 1024 * 1024)) {
-      setUploadError('Each prescription file must be 5 MB or smaller.')
-      return
+  }
+
+  const handleEditFileInput = (event: React.ChangeEvent<HTMLInputElement>) => {
+    try {
+      setEditFiles(mergePrescriptionFiles(editFiles, Array.from(event.target.files ?? []), activeRx?.files.length || 0))
+      setEditError('')
+    } catch (error) {
+      setEditError((error as Error).message)
     }
-    const merged = [...uploadedFiles]
-    files.forEach((file) => {
-      if (!merged.some((existing) => existing.name === file.name && existing.size === file.size)) merged.push(file)
-    })
-    if (merged.length > 5) {
-      setUploadError('You can upload up to 5 prescription files.')
-      return
-    }
-    setUploadedFiles(merged)
-    setUploadError('')
+    event.target.value = ''
   }
 
   const handleFileInput = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -382,7 +369,7 @@ function PrescriptionUploadPage() {
   }
 
   const handleSubmit = () => {
-    if (!requestedProductId || !requestedVariantId) { setUploadError('Select the prescription product first.'); return }
+    if (!selectedRxProducts.length) { setUploadError('Select at least one prescription medicine first.'); return }
     if (!doctorName.trim()) {
       setUploadError('Please enter the prescribing doctor’s name.')
       document.getElementById('rx-doctor')?.focus()
@@ -403,17 +390,10 @@ function PrescriptionUploadPage() {
       doctor: doctorName.trim(),
       notes: [
         uploadNotes.trim(),
-        requestedProductName ? `Requested product: ${requestedProductName}` : '',
+        requestedProductName ? `Requested medicines: ${requestedProductName}` : '',
       ].filter(Boolean).join('\n'),
       files: uploadedFiles,
-      requestedItem: requestedProductName
-        ? {
-          name: requestedProductName,
-          productId: requestedProductId,
-          variantId: requestedVariantId,
-          quantity: 1,
-        }
-        : undefined,
+      requestedItems: selectedRxProducts,
       botChallengeToken: challengeToken,
     }).then((response) => {
       const created = response.data[0]
@@ -450,36 +430,18 @@ function PrescriptionUploadPage() {
     window.scrollTo({ top: 0, behavior: preferredScrollBehavior() })
   }
 
-  const handleClarificationReply = (rx: PrescriptionRecord, event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    const reply = (replyDrafts[rx.id] || '').trim()
-    if (!reply) {
-      setReplyNotice((current) => ({ ...current, [rx.id]: 'Enter a response before sending.' }))
-      return
-    }
-    if (!rx.backendId) {
-      setReplyNotice((current) => ({ ...current, [rx.id]: 'This prescription is still syncing. Please try again shortly.' }))
-      return
-    }
-
+  const handleClarificationReply = async (rx: PrescriptionRecord, reply: string, files: File[]) => {
+    if (!rx.backendId) throw new Error('This prescription is still syncing. Please try again shortly.')
     setSendingReplyId(rx.backendId)
-    setReplyNotice((current) => ({ ...current, [rx.id]: '' }))
-    void prescriptionService.replyToClarification(rx.backendId, reply).then((response) => {
+    try {
+      if (files.length) await prescriptionService.resubmit(rx.backendId, files, reply)
+      else await prescriptionService.replyToClarification(rx.backendId, reply)
+      const response = await prescriptionService.list({ scope: 'patient' })
       setPrescriptions(response.data)
-      setReplyDrafts((current) => ({ ...current, [rx.id]: '' }))
-      setReplyNotice((current) => ({ ...current, [rx.id]: 'Response sent to the pharmacy team.' }))
       setExpandedId(rx.id)
-    }).catch((error) => {
-      type ApiErr = { response?: { data?: { error?: { message?: string }; detail?: string | Record<string, string> } } }
-      const detail = (error as ApiErr)?.response?.data?.error?.message
-        ?? (error as ApiErr)?.response?.data?.detail
-      setReplyNotice((current) => ({
-        ...current,
-        [rx.id]: typeof detail === 'string' ? detail : 'Unable to send your response.',
-      }))
-    }).finally(() => {
+    } finally {
       setSendingReplyId(null)
-    })
+    }
   }
 
   if (!showUploadForm) {
@@ -518,33 +480,39 @@ function PrescriptionUploadPage() {
             </div>
           </div>
 
-          <div className="ac-controls">
-            <div className="ac-tabs">
+          <div className="rup-filters">
+            <div className="rup-source-filter">
+              <span className="rup-filter-label">Prescription source</span>
+              <div className="rup-source-options" role="group" aria-label="Prescription source">
               {SOURCE_TABS.map((tab) => (
                 <button
                   key={tab.key}
                   type="button"
-                  className={`ac-tab${activeSource === tab.key ? ' ac-tab--active' : ''}`}
+                  className="rup-source-option"
+                  aria-pressed={activeSource === tab.key}
                   onClick={() => setActiveSource(tab.key)}
                 >
                   {tab.label}
-                  <span className="ac-tab__count">{counts[tab.key]}</span>
+                  <span className="rup-source-count">{counts[tab.key]}</span>
                 </button>
               ))}
             </div>
-            <div className="ac-status-tabs" aria-label="Prescription status filter">
-              {STATUS_FILTERS.map((filter) => (
-                <button
-                  key={filter.key}
-                  type="button"
-                  className={`ac-status-tab${activeStatus === filter.key ? ' ac-status-tab--active' : ''}`}
-                  onClick={() => setActiveStatus(filter.key)}
-                >
-                  {filter.label}
-                </button>
-              ))}
             </div>
+            <label className="rup-status-filter">
+              <span className="rup-filter-label">Review status</span>
+              <select value={activeStatus} onChange={(event) => setActiveStatus(event.target.value as StatusFilter)}>
+                {STATUS_FILTERS.map((filter) => (
+                  <option key={filter.key} value={filter.key}>{filter.label}</option>
+                ))}
+              </select>
+            </label>
           </div>
+          <p className="rup-results-summary" role="status">
+            Showing {filteredPrescriptions.length} of {counts.all} prescriptions
+            {activeSource !== 'all' || activeStatus !== 'all' ? (
+              <button type="button" onClick={() => { setActiveSource('all'); setActiveStatus('all') }}>Clear filters</button>
+            ) : null}
+          </p>
 
           {loadError && (
             <div className="ac-empty dc-hub-error">
@@ -558,7 +526,7 @@ function PrescriptionUploadPage() {
               <p className="ac-empty__title">Loading prescriptions</p>
               <p className="ac-empty__sub">Fetching your latest prescription activity.</p>
             </div>
-          ) : filteredPrescriptions.length === 0 ? (
+          ) : loadError ? null : filteredPrescriptions.length === 0 ? (
             <div className="ac-empty">
               <div className="ac-empty__icon">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
@@ -568,8 +536,8 @@ function PrescriptionUploadPage() {
                   <path d="M9 15h6"/>
                 </svg>
               </div>
-              <p className="ac-empty__title">No prescriptions yet</p>
-              <p className="ac-empty__sub">Upload a prescription for pharmacist review, then track approval and fulfilment here.</p>
+              <p className="ac-empty__title">{counts.all ? 'No matching prescriptions' : 'No prescriptions yet'}</p>
+              <p className="ac-empty__sub">{counts.all ? 'Try another source or review status to find your prescription.' : 'Upload a prescription for pharmacist review, then track approval and fulfilment here.'}</p>
               <button type="button" className="btn btn--primary btn--sm dc-empty-cta" onClick={openUploadForm}>
                 Upload prescription
               </button>
@@ -762,6 +730,9 @@ function PrescriptionUploadPage() {
                 </div>
 
                 <div className="modal__content rx-modal__content">
+                  {(activeThread.length > 0 || activeRx.status === 'Clarification') && (
+                    <PrescriptionClarificationChat currentUser={user} key={activeRx.id} prescription={activeRx} viewer="patient" value={replyDrafts[activeRx.id] || ''} onChange={(value) => setReplyDrafts((current) => ({ ...current, [activeRx.id]: value }))} onSend={(reply, files) => handleClarificationReply(activeRx, reply, files)} />
+                  )}
                   {isEditing && activeRx.status === 'Pending' && activeRx.source !== 'e_prescription' && (
                     <form id="pending-prescription-edit" className="rup-meta" onSubmit={savePendingEdit}>
                       <h3>Edit pending prescription</h3>
@@ -780,8 +751,18 @@ function PrescriptionUploadPage() {
                         </div>
                         <div className="rup-field">
                           <label htmlFor="edit-rx-files">Add documents</label>
-                          <input id="edit-rx-files" type="file" multiple accept=".pdf,.jpg,.jpeg,.png" onChange={(event) => setEditFiles(Array.from(event.target.files ?? []))} />
-                          <small>Existing uploads are kept. Up to 5 files total, 5 MB each.</small>
+                          <input id="edit-rx-files" type="file" multiple accept=".pdf,.jpg,.jpeg,.png" disabled={activeRx.files.length + editFiles.length >= 5} onChange={handleEditFileInput} />
+                          <small>{activeRx.files.length + editFiles.length}/5 files. Select several files at once or add more in another selection. 5 MB per file.</small>
+                          {editFiles.length > 0 && (
+                            <ul className="rup-selected-products" aria-label="Documents to add">
+                              {editFiles.map((file, index) => (
+                                <li key={`${file.name}-${file.size}-${file.lastModified}`}>
+                                  <span>{file.name}</span>
+                                  <button type="button" aria-label={`Remove document ${file.name}`} onClick={() => setEditFiles((current) => current.filter((_, i) => i !== index))}>×</button>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
                         </div>
                       </fieldset>
                     </form>
@@ -834,61 +815,7 @@ function PrescriptionUploadPage() {
                     </section>
                   )}
 
-                  {(activeThread.length > 0 || activeRx.status === 'Clarification') && (
-                    <section className="rx-modal__section rup-thread-section">
-                      <div className="rx-modal__section-head">
-                        <h3>Clarification thread</h3>
-                        <span>{activeThread.length} message{activeThread.length === 1 ? '' : 's'}</span>
-                      </div>
 
-                      {activeThread.length > 0 ? (
-                        <div className="rup-thread">
-                          {activeThread.map((entry) => (
-                            <article
-                              key={`${activeRx.id}-${entry.id}-${entry.createdAt}`}
-                              className={`rup-thread__message ${entry.senderRole === 'patient' ? 'rup-thread__message--patient' : 'rup-thread__message--staff'}`}
-                            >
-                              <div className="rup-thread__meta">
-                                <strong>{entry.senderRole === 'patient' ? 'You' : (entry.senderDisplay || entry.senderName || 'Pharmacist')}</strong>
-                                <span>{formatThreadTime(entry.createdAt)}</span>
-                              </div>
-                              <p>{entry.message}</p>
-                            </article>
-                          ))}
-                        </div>
-                      ) : (
-                        <p className="rx-modal__empty">No clarification messages have been added yet.</p>
-                      )}
-
-                      {activeRx.status === 'Clarification' && (
-                        <form className="rup-clarification-form" onSubmit={(event) => handleClarificationReply(activeRx, event)}>
-                          <div className="rup-clarification-form__head">
-                            <div>
-                              <p className="rup-clarification-form__label">Reply</p>
-                              <p className="rup-clarification-form__hint">Your message will be added to this thread.</p>
-                            </div>
-                          </div>
-                          <textarea aria-label="Type a short response"
-                            value={replyDrafts[activeRx.id] || ''}
-                            onChange={(event) => {
-                              setReplyDrafts((current) => ({ ...current, [activeRx.id]: event.target.value }))
-                              setReplyNotice((current) => ({ ...current, [activeRx.id]: '' }))
-                            }}
-                            rows={3}
-                            placeholder="Type a short response..."
-                          />
-                          <div className="rup-clarification-form__actions">
-                            {replyNotice[activeRx.id] && (
-                              <p className="rup-clarification-form__notice">{replyNotice[activeRx.id]}</p>
-                            )}
-                            <button className="btn btn--primary btn--sm" type="submit" disabled={sendingReplyId === activeRx.backendId}>
-                              {sendingReplyId === activeRx.backendId ? 'Sending...' : 'Send'}
-                            </button>
-                          </div>
-                        </form>
-                      )}
-                    </section>
-                  )}
 
                   <section className="rx-modal__section">
                     <div className="rx-modal__section-head">
@@ -1022,7 +949,73 @@ function PrescriptionUploadPage() {
                     </div>
                     <span className="rup-form-card__pill">PDF, JPG, PNG</span>
                   </div>
-                  <div className="form-group"><label htmlFor="rx-product-search">1. Select prescription product *</label><input id="rx-product-search" className="form-input" placeholder="Search prescription medicines…" value={rxSearch} onChange={event => setRxSearch(event.target.value)} /><select aria-label="Prescription product" className="form-input" required value={selectedRxProduct?.id || requestedVariantId || ''} onChange={event => setSelectedRxProduct(rxProducts.find(product => product.id === Number(event.target.value)) || null)}><option value="">Choose a prescription medicine</option>{requestedVariantId && !rxProducts.some(product => product.id === requestedVariantId) && <option value={requestedVariantId}>{requestedProductName}</option>}{rxProducts.map(product => <option key={product.id} value={product.id}>{product.name}</option>)}</select>{rxSearchError && <p role="alert">{rxSearchError}</p>}</div>
+                  <div className="form-group rup-product-picker" onBlur={(event) => {
+                    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setRxOptionsOpen(false)
+                  }}>
+                    <label htmlFor="rx-product-search">1. Select prescription medicines *</label>
+                    <input
+                      id="rx-product-search"
+                      className="form-input"
+                      role="combobox"
+                      aria-autocomplete="list"
+                      aria-expanded={rxOptionsOpen && Boolean(rxSearch.trim())}
+                      aria-controls="rx-product-options"
+                      aria-activedescendant={rxActiveOption >= 0 ? `rx-product-option-${rxActiveOption}` : undefined}
+                      aria-describedby="rx-product-help"
+                      autoComplete="off"
+                      disabled={isSubmitting}
+                      placeholder={selectedRxProducts.length ? "Search to add another medicine…" : "Start typing a medicine name…"}
+                      value={rxSearch}
+                      onFocus={() => setRxOptionsOpen(true)}
+                      onChange={(event) => {
+                        setRxSearch(event.target.value)
+                        setRxProducts([])
+                        setRxSearchLoading(Boolean(event.target.value.trim()))
+                        setRxSearchError('')
+                        setRxActiveOption(-1)
+                        setRxOptionsOpen(true)
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Escape') { setRxOptionsOpen(false); setRxActiveOption(-1) }
+                        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                          event.preventDefault()
+                          setRxOptionsOpen(true)
+                          setRxActiveOption((current) => rxProducts.length ? (event.key === 'ArrowDown' ? (current + 1) % rxProducts.length : (current <= 0 ? rxProducts.length - 1 : current - 1)) : -1)
+                        }
+                        if (event.key === 'Enter' && rxOptionsOpen) {
+                          event.preventDefault()
+                          if (rxActiveOption >= 0 && rxProducts[rxActiveOption]) selectRxProduct(rxProducts[rxActiveOption])
+                        }
+                      }}
+                    />
+                    {rxOptionsOpen && rxSearch.trim() && (
+                      <div className="rup-product-results">
+                        <ul id="rx-product-options" role="listbox" aria-label="Matching prescription medicines" aria-multiselectable="true" aria-busy={rxSearchLoading}>
+                          {rxProducts.map((product, index) => (
+                            <li key={product.id} id={`rx-product-option-${index}`} role="option" aria-selected={selectedRxProducts.some((item) => item.variantId === (product.variant_id || product.id))} data-active={rxActiveOption === index}
+                              onMouseDown={(event) => event.preventDefault()}
+                              onClick={() => selectRxProduct(product)}>
+                              {product.name}
+                            </li>
+                          ))}
+                        </ul>
+                        <p className="rup-product-feedback" role="status">
+                          {rxSearchLoading ? 'Searching medicines…' : rxSearchError || (rxProducts.length ? `${rxProducts.length} matching medicines. Select one below the search field.` : 'No matching prescription medicines. Try another name.')}
+                        </p>
+                      </div>
+                    )}
+                    <small id="rx-product-help" role="status">{selectedRxProducts.length ? `${selectedRxProducts.length} medicine${selectedRxProducts.length === 1 ? '' : 's'} selected. Search to add more, or attach your prescription below.` : 'Search and select all medicines on your prescription.'}</small>
+                    {selectedRxProducts.length > 0 && (
+                      <ul className="rup-selected-products" aria-label="Selected prescription medicines">
+                        {selectedRxProducts.map((item) => (
+                          <li key={item.variantId}>
+                            <span>{item.name}</span>
+                            <button type="button" disabled={isSubmitting} aria-label={`Remove medicine ${item.name}`} onClick={() => setSelectedRxProducts((current) => current.filter((selected) => selected.variantId !== item.variantId))}>×</button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
                   {requestedProductName && (
                     <div className="rup-request-context">
                       <p>
@@ -1046,7 +1039,7 @@ function PrescriptionUploadPage() {
                     <input
                       ref={fileInputRef}
                       aria-label="Prescription files"
-                      disabled={!requestedProductId || !requestedVariantId}
+                      disabled={!selectedRxProducts.length || uploadedFiles.length >= 5 || isSubmitting}
                       type="file"
                       accept=".pdf,.jpg,.jpeg,.png"
                       multiple
@@ -1062,8 +1055,8 @@ function PrescriptionUploadPage() {
                       </svg>
                     </div>
                     <p className="rup-dropzone__label">Prescription Upload</p>
-                    <p className="rup-dropzone__title">{isDragging ? 'Drop files here' : 'Drag & drop files here or browse'}</p>
-                    <p className="rup-dropzone__hint">Accepted: PDF, JPG, PNG · Maximum size: 5 MB</p>
+                    <p className="rup-dropzone__title">{isDragging ? 'Drop files here' : uploadedFiles.length >= 5 ? '5 files selected' : uploadedFiles.length ? 'Add more files or drag & drop here' : 'Select files or drag & drop here'}</p>
+                    <p className="rup-dropzone__hint">Select up to 5 files · PDF, JPG, PNG · 5 MB per file</p>
                     {isSubmitting && (
                       <div className="rup-upload-progress" aria-label="Uploading prescription">
                         <span />
@@ -1073,6 +1066,7 @@ function PrescriptionUploadPage() {
 
                   {uploadedFiles.length > 0 && (
                     <div className="rup-files">
+                      <p className="rup-product-feedback" role="status">{uploadedFiles.length}/5 files selected. You can add files in separate selections.</p>
                       {uploadedFiles.map((file, index) => (
                         <div key={`${file.name}-${file.size}-${index}`} className="rup-file-item">
                           <svg className="rup-file-item__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -1088,7 +1082,8 @@ function PrescriptionUploadPage() {
                               event.stopPropagation()
                               removeFile(index)
                             }}
-                            aria-label="Remove"
+                            disabled={isSubmitting}
+                            aria-label={`Remove document ${file.name}`}
                           >
                             ×
                           </button>
@@ -1129,7 +1124,7 @@ function PrescriptionUploadPage() {
 
                   <TurnstileChallenge action="prescription_upload" onToken={setChallengeToken} resetKey={challengeResetKey} />
 
-                  <button className="btn btn--primary rup-submit-btn" type="button" onClick={handleSubmit} disabled={uploadedFiles.length === 0 || isSubmitting || (challengeRequired && !challengeToken)}>
+                  <button className="btn btn--primary rup-submit-btn" type="button" onClick={handleSubmit} disabled={!selectedRxProducts.length || uploadedFiles.length === 0 || isSubmitting || (challengeRequired && !challengeToken)}>
                     {isSubmitting ? 'Submitting...' : 'Submit Prescription for Review'}
                   </button>
 

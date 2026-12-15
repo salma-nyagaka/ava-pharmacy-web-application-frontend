@@ -2,9 +2,7 @@ import { apiClient } from '../../lib/apiClient'
 import { formatPaymentMethod } from '../../utils/formatStatus'
 import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { useSiteSettings } from '../../context/SiteSettingsContext'
 import { fetchOrder, type Order } from '../../services/orderService'
-import { formatPhoneHref } from '../../services/siteSettingsService'
 import '../../styles/pages/OrderConfirmationPage.css'
 
 const CHECKOUT_ORDER_STORAGE_KEY = 'ava_checkout_order_id'
@@ -69,7 +67,6 @@ function TruckIcon() {
 
 function OrderConfirmationPage() {
   const location = useLocation()
-  const { settings } = useSiteSettings()
   const [order, setOrder] = useState<Order | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -135,19 +132,6 @@ function OrderConfirmationPage() {
   const estimatedDelivery = order.shipping_method?.estimated_delivery_window || '1-2 business days'
   const paymentLabel = paymentMethodLabel[order.payment_method] ?? formatPaymentMethod(order.payment_method)
   const discountTotal = Number(order.discount_total)
-  const supportHref = `tel:${formatPhoneHref(settings.supportPhone)}`
-
-  const statusOrder = ['pending', 'processing', 'shipped', 'delivered']
-  const currentStatusIndex = Math.max(0, statusOrder.indexOf(order.status))
-  const isStageDone = (stageIndex: number) => stageIndex <= currentStatusIndex
-  const isStageCurrent = (stageIndex: number) => stageIndex === currentStatusIndex
-
-  const timelineStages = [
-    { key: 'received', label: 'Order Received', eta: 'Now', stage: 0 },
-    { key: 'review', label: 'Review & Packaging', eta: 'Pharmacist checks and prepares items', stage: 1 },
-    { key: 'dispatched', label: 'Dispatched', eta: 'Courier handoff', stage: 2 },
-    { key: 'delivered', label: 'Delivered', eta: estimatedDelivery, stage: 3 },
-  ]
 
   const downloadInvoice = async () => {
     if (downloadingInvoice) return
@@ -295,7 +279,7 @@ function OrderConfirmationPage() {
                 <span className="oc-section__icon">
                   <TruckIcon />
                 </span>
-                <h2 className="oc-section__title">Delivery & status</h2>
+                <h2 className="oc-section__title">Delivery details</h2>
               </div>
 
               <div className="oc-summary-list">
@@ -316,25 +300,12 @@ function OrderConfirmationPage() {
                 </div>
               </div>
 
-              <div className="oc-timeline">
-                {timelineStages.map((stage) => (
-                  <div key={stage.key} className={`oc-step ${isStageDone(stage.stage) ? 'oc-step--done' : ''} ${isStageCurrent(stage.stage) ? 'oc-step--active' : ''}`}>
-                    <div className="oc-step__dot">
-                      {isStageDone(stage.stage) ? <CheckIcon size={14} /> : <span />}
-                    </div>
-                    <div className="oc-step__text">
-                      <p className="oc-step__title">{stage.label}</p>
-                      <p className="oc-step__sub">{stage.eta}</p>
-                    </div>
-                  </div>
-                ))}
-              </div>
+              <p className="oc-tracking-hint">View preparation and delivery updates on your order details page.</p>
 
               <div className="oc-cta">
-                <Link to={`/track-order?order=${order.order_number}`} className="btn btn--primary">
+                <Link to={`/account/orders/${order.id}`} className="btn btn--primary">
                   Track Order
                 </Link>
-                <a href={supportHref} className="btn btn--secondary">Contact Pharmacist</a>
                 <Link to="/products" className="btn btn--ghost">
                   Continue Shopping
                 </Link>

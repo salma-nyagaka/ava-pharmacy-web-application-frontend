@@ -665,3 +665,5 @@
 .oc-empty__link { margin-top: 14px; font-size: .75rem; color: #526277; }
 @media (max-width: 800px) { .oc-banner { grid-template-columns: auto minmax(0, 1fr); padding: 18px; } .oc-banner__order-no { grid-column: 1 / -1; min-width: 0; } }
 @media (max-width: 480px) { .oc-banner__meta { grid-template-columns: 1fr; gap: 4px; } .oc-banner__title { font-size: 1.15rem; } .oc-empty { padding: 24px; margin-block: 28px; } }
+
+.oc-tracking-hint { margin:16px 0 0; color:#64748b; font-size:.8125rem; line-height:1.6; }

@@ -1,3 +1,4 @@
+import PharmacistOrderPage from './pages/Pharmacist/PharmacistOrderPage'
 import PharmacistCredentialPanel from './pages/Admin/PharmacistCredentialPanel'
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { AuthProvider } from './context/AuthContext'
@@ -85,6 +86,7 @@ import BrandsPage from './pages/Brands/BrandsPage'
 import ConditionsPage from './pages/Conditions/ConditionsPage'
 import HealthServicesPage from './pages/HealthServices/HealthServicesPage'
 import FAQManagement from './pages/Admin/FAQManagement'
+import './styles/components/ChatMessageAlignment.css'
 
 
 function LegacyLabDashboardRedirect() {
@@ -194,7 +196,7 @@ function App() {
             <Route path="compliance" element={<Navigate to="/" replace />} />
             <Route path="product-recalls" element={<Navigate to="/account" replace />} />
             <Route path="pharmacist/credentials" element={<RoleRoute allowedRoles={['pharmacist']}><main className="category-management review-forms"><PharmacistCredentialPanel /></main></RoleRoute>} />
-            <Route path="pharmacist/orders/:id" element={<RoleRoute allowedRoles={['pharmacist', 'admin']}><main className="category-management"><OrderDetailsPage backTo="/pharmacist/dashboard?view=orders" /></main></RoleRoute>} />
+            <Route path="pharmacist/orders/:id" element={<RoleRoute allowedRoles={['pharmacist', 'admin']}><PharmacistOrderPage /></RoleRoute>} />
             <Route path="pharmacist/dashboard" element={<RoleRoute allowedRoles={['pharmacist', 'admin']}><PharmacistDashboardPage /></RoleRoute>} />
             <Route path="lab/dashboard" element={<RoleRoute allowedRoles={['lab_partner', 'admin']}><LabDashboardPage /></RoleRoute>} />
             <Route path="ab/dashboard" element={<RoleRoute allowedRoles={['lab_partner', 'lab_technician', 'admin']}><LegacyLabDashboardRedirect /></RoleRoute>} />

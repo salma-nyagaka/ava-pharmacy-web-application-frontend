@@ -1,3 +1,4 @@
+import { isOwnChatMessage } from '../../utils/chatMessageOwnership'
 import ConsultationLabOrders from '../../components/ConsultationLabOrders'
 import PrescriptionDuration from '../../components/PrescriptionDuration'
 import ClinicalNotes from '../../components/ClinicalNotes'
@@ -134,6 +135,7 @@ function mapBackendConsultation(record: ConsultationRecord, doctorId: string): C
 function mapBackendThread(record: ConsultationRecord, doctorId: string): DoctorMessageThread {
   const messages = record.messages.map((message) => ({
     id: String(message.id),
+    senderId: message.sender,
     sender: message.sender == null
       ? 'system' as const
       : message.sender === record.patient || (!record.patient && message.senderName === record.patientName)
@@ -159,6 +161,7 @@ function mapSocketMessage(message: SocketMessage, currentUserId: number | null |
   const sentAt = message.sentAt ? new Date(message.sentAt) : null
   return {
     id: String(message.id),
+    senderId: message.sender,
     sender: message.sender == null ? 'system' : message.sender === currentUserId ? 'doctor' : 'patient',
     text: message.message,
     time: sentAt && !Number.isNaN(sentAt.getTime())
@@ -862,6 +865,7 @@ function DoctorDashboardPage() {
     const msg: DoctorMessage = {
       id: `MSG-${Date.now()}`,
       sender: 'doctor',
+      senderId: user?.id,
       text: consultMessage,
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     }
@@ -2121,7 +2125,7 @@ function DoctorDashboardPage() {
                 </div>
                 <div className="dd-sp-chat-messages">
                   {(consultThread?.messages ?? []).map((msg) => (
-                    <div key={msg.id} className={`dd-sp-msg dd-sp-msg--${msg.sender}`}>
+                    <div key={msg.id} data-chat-side={msg.sender === 'system' ? undefined : (isOwnChatMessage(msg.senderId, user?.id) ? 'outgoing' : 'incoming')} className={`dd-sp-msg dd-sp-msg--${msg.sender}`}>
                       {msg.sender === 'system' ? (
                         <span className="dd-sp-msg-system">{msg.text}</span>
                       ) : (

@@ -1,9 +1,10 @@
+import PrescriptionClarificationChat from '../../components/PrescriptionClarificationChat'
+import { buildClarificationThread } from '../../utils/prescriptionConversation'
 import { pharmacistNavigation } from '../../components/PharmacistNavigation'
 import MedicationInstructionsFields from '../../components/MedicationInstructionsFields'
 import '../../styles/components/MedicationInstructionsFields.css'
-import OrderManageModal from '../../components/OrderManageModal'
 import OrderStatusConfirmation from '../../components/OrderStatusConfirmation'
-import { addAdminOrderNote, recordDeliveryConfirmation, orderUpdateError, type DeliveryConfirmation } from '../../services/adminOrderService'
+import { recordDeliveryConfirmation, orderUpdateError, type DeliveryConfirmation } from '../../services/adminOrderService'
 import PrescriptionVerificationPanel, { type PrescriptionVerificationHandle } from '../../components/PrescriptionVerificationPanel'
 import { useWorkspaceView } from '../../hooks/useWorkspaceView'
 import { formatStatus, formatPaymentMethod } from '../../utils/formatStatus'
@@ -11,7 +12,7 @@ import Dialog from '../../components/Dialog/Dialog'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
-import { PrescriptionClarificationMessage, PrescriptionItem, PrescriptionRecord, PrescriptionStatus } from '../../data/prescriptions'
+import { PrescriptionItem, PrescriptionRecord, PrescriptionStatus } from '../../data/prescriptions'
 import { prescriptionService, type PharmacistCatalogVariant } from '../../services/prescriptionService'
 import { listAdminOrders, type AdminOrder, updateAdminOrder } from '../../services/adminOrderService'
 import ProfessionalPortalShell from '../../components/ProfessionalPortalShell/ProfessionalPortalShell'
@@ -109,18 +110,6 @@ function formatCurrency(value?: string | null) {
   return `KSh ${Number.isFinite(amount) ? amount.toLocaleString() : '0'}`
 }
 
-function formatThreadTime(value: string) {
-  if (!value) return ''
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return value
-  return date.toLocaleString('en-KE', {
-    day: 'numeric',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
-}
-
 function timestampValue(value?: string | null) {
   if (!value) return 0
   const timestamp = new Date(value).getTime()
@@ -136,36 +125,6 @@ function sortOrdersByCreatedDesc(orders: AdminOrder[]) {
 
 function prescriptionSubmittedValue(rx: PrescriptionRecord) {
   return timestampValue(rx.submittedAt || rx.submitted)
-}
-
-function buildClarificationThread(rx: PrescriptionRecord): PrescriptionClarificationMessage[] {
-  const messages = [...rx.clarificationMessages]
-  const hasPharmacyMessage = messages.some((entry) => entry.senderRole === 'pharmacist' || entry.senderRole === 'admin' || entry.senderRole === 'system')
-  if (hasPharmacyMessage) return messages
-
-  const auditGuidance = rx.audit.find((entry) => entry.action.toLowerCase().includes('clarification requested'))
-  if (auditGuidance) {
-    const [, senderPart = '', messagePart = ''] = auditGuidance.action.match(/^Clarification requested by ([^:]+):?\s*(.*)$/i) || []
-    messages.unshift({
-      id: -1,
-      senderRole: 'pharmacist',
-      senderName: senderPart || rx.pharmacist,
-      senderDisplay: senderPart || rx.pharmacist || 'Pharmacist',
-      message: messagePart || auditGuidance.action,
-      createdAt: auditGuidance.time,
-    })
-  } else if (rx.clarificationMessage) {
-    messages.unshift({
-      id: -1,
-      senderRole: 'pharmacist',
-      senderName: rx.pharmacist,
-      senderDisplay: rx.pharmacist || 'Pharmacist',
-      message: rx.clarificationMessage,
-      createdAt: rx.submittedAt || rx.submitted,
-    })
-  }
-
-  return messages
 }
 
 function orderCustomerName(order: AdminOrder) {
@@ -285,6 +244,7 @@ function PharmacistDashboardPage() {
   useEffect(() => { setApprovalError('') }, [activeRx?.id])
   const [showClarificationInput, setShowClarificationInput] = useState(false)
   const [clarificationNote, setClarificationNote] = useState('')
+  const [isClarifying, setIsClarifying] = useState(false)
   const [cartAddedMsg, setCartAddedMsg] = useState<string | null>(null)
   const [brokenDocImages, setBrokenDocImages] = useState<Record<string, boolean>>({})
   const [itemSelections, setItemSelections] = useState<Record<string, boolean>>({})
@@ -304,8 +264,6 @@ function PharmacistDashboardPage() {
   const [orders, setOrders] = useState<AdminOrder[]>([])
   const [ordersLoading, setOrdersLoading] = useState(true)
   const [ordersError, setOrdersError] = useState('')
-  const [orderNote, setOrderNote] = useState('')
-  const [activeOrder, setActiveOrder] = useState<AdminOrder | null>(null)
   const [orderSaving, setOrderSaving] = useState(false)
   const [statusConfirm, setStatusConfirm] = useState<{ order: AdminOrder; nextStatus: string } | null>(null)
   const dropdownRef = useRef<HTMLDivElement>(null)
@@ -377,13 +335,7 @@ function PharmacistDashboardPage() {
     return () => window.clearInterval(timer)
   }, [activeWorkspace, refreshOrders, refreshPrescriptions])
 
-  useEffect(() => {
-    if (!activeOrder) return undefined
-    const timer = window.setInterval(() => {
-      void refreshOrders(true)
-    }, 5000)
-    return () => window.clearInterval(timer)
-  }, [activeOrder?.id, refreshOrders])
+
 
   useEffect(() => { setCurrentPage(1) }, [searchTerm, selectedStatus])
   useEffect(() => { setOrderCurrentPage(1) }, [orderSearchTerm, selectedOrderStatus, selectedOrderPaymentStatus])
@@ -394,11 +346,7 @@ function PharmacistDashboardPage() {
     setActiveRx(updated ?? null)
   }, [prescriptions]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => {
-    if (!activeOrder) return
-    const updated = orders.find((order) => order.id === activeOrder.id)
-    setActiveOrder(updated ?? null)
-  }, [orders]) // eslint-disable-line react-hooks/exhaustive-deps
+
 
   useEffect(() => {
     if (!activeRx) { return }
@@ -432,7 +380,7 @@ function PharmacistDashboardPage() {
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
       if (activeWorkspace === 'prescriptions' && e.code === 'KeyA') { void handleApprove() }
       if (activeWorkspace === 'prescriptions' && e.code === 'KeyR') { setShowRejectInput((p) => !p) }
-      if (activeWorkspace === 'prescriptions' && e.code === 'KeyC') { setShowClarificationInput((p) => !p) }
+      if (activeWorkspace === 'prescriptions' && e.code === 'KeyC') { setShowClarificationInput(true); setShowRejectInput(false) }
       if (e.code === 'Escape') { setActiveRx(null) }
     }
     window.addEventListener('keydown', handleKey)
@@ -565,19 +513,24 @@ function PharmacistDashboardPage() {
   }
 
   const handleClarification = async (note: string) => {
-    if (!activeRx || approvalBusyRef.current) return
+    if (!activeRx || approvalBusyRef.current) throw new Error('Please wait for the current prescription update to finish.')
     const trimmed = note.trim()
-    if (activeRx.backendId) {
-      const response = await prescriptionService.pharmacistReview(activeRx.backendId, {
-        action: 'request_clarification',
-        notes: trimmed,
-      })
-      setPrescriptions(response.data)
-    } else {
-      await updateRx(activeRx.id, { status: 'Clarification', dispatchStatus: 'Not started', pharmacist: actor }, `Clarification requested by ${actor}${trimmed ? ': ' + trimmed : ''}`)
+    if (!trimmed) return
+    approvalBusyRef.current = true
+    setIsClarifying(true)
+    try {
+      if (activeRx.backendId) {
+        const response = await prescriptionService.pharmacistReview(activeRx.backendId, {
+          action: 'request_clarification', notes: trimmed,
+        })
+        setPrescriptions(response.data)
+      } else {
+        await updateRx(activeRx.id, { status: 'Clarification', dispatchStatus: 'Not started', pharmacist: actor, notes: trimmed, clarificationMessage: trimmed }, `Clarification requested by ${actor}: ${trimmed}`)
+      }
+    } finally {
+      approvalBusyRef.current = false
+      setIsClarifying(false)
     }
-    setShowClarificationInput(false)
-    setClarificationNote('')
   }
 
   const handleReject = async () => {
@@ -673,12 +626,6 @@ function PharmacistDashboardPage() {
   const pagedOrderRecords = filteredOrderRecords.slice((orderCurrentPage - 1) * ORDER_PAGE_SIZE, orderCurrentPage * ORDER_PAGE_SIZE)
   const orderFollowUpCount = orders.length + approvedPrescriptionsAwaitingCheckout.length
 
-  const openOrderModal = (order: AdminOrder) => {
-    setActiveOrder(order)
-    setOrderNote('')
-    setOrdersError('')
-  }
-
   const promptOrderStatusUpdate = (order: AdminOrder, nextStatus: string) => {
     setOrdersError('')
     setStatusConfirm({ order, nextStatus })
@@ -686,21 +633,6 @@ function PharmacistDashboardPage() {
 
   const syncOrder = (updated: AdminOrder) => {
     setOrders((prev) => prev.map((order) => (order.id === updated.id ? updated : order)))
-    setActiveOrder((prev) => (prev?.id === updated.id ? updated : prev))
-  }
-
-  const saveOrderNote = async () => {
-    if (!activeOrder || !orderNote.trim() || orderSaving) return
-    setOrderSaving(true)
-    setOrdersError('')
-    try {
-      syncOrder(await addAdminOrderNote(activeOrder.id, orderNote.trim()))
-      setOrderNote('')
-    } catch (error) {
-      setOrdersError(orderUpdateError(error))
-    } finally {
-      setOrderSaving(false)
-    }
   }
 
   const confirmOrderStatusUpdate = async (delivery?: DeliveryConfirmation) => {
@@ -1171,8 +1103,7 @@ function PharmacistDashboardPage() {
                             </td>
                             <td>
                               <div className="cm-row-actions pharm-row-actions">
-                                <button className="cm-row-btn cm-row-btn--edit" type="button" onClick={() => openOrderModal(order)}>Manage</button>
-                                <Link className="cm-row-btn cm-row-btn--edit" to={`/pharmacist/orders/${order.id}`}>View</Link>
+                                <Link className="cm-row-btn cm-row-btn--edit" to={`/pharmacist/orders/${order.id}`}>View &amp; manage</Link>
                                 {upcomingStatus && (
                                   <button
                                     className="cm-row-btn cm-row-btn--primary pharm-row-btn--next"
@@ -1212,7 +1143,7 @@ function PharmacistDashboardPage() {
       {/* Modal */}
       {activeRx && (
         <div className="modal-overlay" onClick={() => { if (!approvalBusyRef.current) setActiveRx(null) }}>
-          <Dialog busy={isApproving} aria-label={`Prescription ${activeRx.id}`} onClose={() => { if (!approvalBusyRef.current) setActiveRx(null) }} className="px-modal" onClick={(e) => e.stopPropagation()}>
+          <Dialog busy={isApproving || isClarifying} aria-label={`Prescription ${activeRx.id}`} onClose={() => { if (!approvalBusyRef.current) setActiveRx(null) }} className="px-modal" onClick={(e) => e.stopPropagation()}>
 
             {/* Modal header */}
             <div className="px-modal__header">
@@ -1296,6 +1227,7 @@ function PharmacistDashboardPage() {
                     <div className="px-items-list">
                       {activeRx.items.map((item) => {
                         const hasCatalogVariant = Boolean(item.variantId)
+                        const medicationSummary = [item.dose, item.frequency, item.duration].filter(value => value && value.trim() !== '-').join(' · ')
                         return (
                         <div key={item.name} className={`px-item px-item--selectable${!itemSelections[item.name] ? ' px-item--oos' : ''}${!hasCatalogVariant ? ' px-item--unmatched' : ''}`}>
                           <input
@@ -1308,10 +1240,11 @@ function PharmacistDashboardPage() {
                           />
                           <div className="px-item__info">
                             <p className="px-item__name">{item.name}</p>
-                            <p className="px-item__meta">{[item.dose, item.frequency, item.duration].filter(Boolean).join(' · ')}</p><MedicationInstructionsFields value={{ ...item, ...rxDirections[item.backendId ?? item.name] }} onChange={patch => setRxDirections(current => ({ ...current, [item.backendId ?? item.name]: { ...current[item.backendId ?? item.name], ...patch } }))} />
+                            {medicationSummary && <p className="px-item__meta">{medicationSummary}</p>}
+                            <MedicationInstructionsFields value={{ ...item, ...rxDirections[item.backendId ?? item.name] }} onChange={patch => setRxDirections(current => ({ ...current, [item.backendId ?? item.name]: { ...current[item.backendId ?? item.name], ...patch } }))} />
                             {hasCatalogVariant ? (
                               <p className="px-item__variant">
-                                Branch: {item.selectedBranch || 'Location not selected'} · Patient requested catalog item · {item.variantName || 'Selected variant'}{item.variantSku ? ` · SKU ${item.variantSku}` : ''}
+                                Branch: {item.selectedBranch || 'Location not selected'} · Patient requested catalog item · {item.variantName && item.variantName !== item.name ? `${item.variantName} · ` : ''}{item.variantSku ? `SKU ${item.variantSku}` : 'Selected variant'}
                               </p>
                             ) : (
                               <p className="px-item__variant px-item__variant--unmatched">
@@ -1472,27 +1405,8 @@ function PharmacistDashboardPage() {
                   </div>
                 )}
 
-                {buildClarificationThread(activeRx).length > 0 && (
-                  <div className="px-modal__section pharm-thread-section">
-                    <div className="pharm-thread-section__head">
-                      <p className="px-section-label">Clarification messages</p>
-                      <span>{buildClarificationThread(activeRx).length} message{buildClarificationThread(activeRx).length === 1 ? '' : 's'}</span>
-                    </div>
-                    <div className="pharm-thread">
-                      {buildClarificationThread(activeRx).map((entry) => (
-                        <article
-                          key={`${activeRx.id}-${entry.id}-${entry.createdAt}`}
-                          className={`pharm-thread__message ${entry.senderRole === 'patient' ? 'pharm-thread__message--patient' : 'pharm-thread__message--staff'}`}
-                        >
-                          <div className="pharm-thread__meta">
-                            <strong>{entry.senderRole === 'patient' ? 'Customer' : (entry.senderDisplay || entry.senderName || 'Pharmacy team')}</strong>
-                            <span>{formatThreadTime(entry.createdAt)}</span>
-                          </div>
-                          <p>{entry.message}</p>
-                        </article>
-                      ))}
-                    </div>
-                  </div>
+                {activeWorkspace === 'orders' && buildClarificationThread(activeRx).length > 0 && (
+                  <PrescriptionClarificationChat currentUser={user} key={activeRx.id} prescription={activeRx} viewer="staff" value="" onChange={() => {}} onSend={async () => {}} readOnly />
                 )}
 
               </div>
@@ -1504,15 +1418,15 @@ function PharmacistDashboardPage() {
                   <div className="px-workflow-section">
                     <p className="px-section-label">Decision</p>
                     <div className="pharm-action-bar">
-                      <button className={`px-decision-btn px-decision-btn--approve ${activeRx.status === 'Approved' ? 'px-decision-btn--active' : ''}`} type="button" disabled={isApproving} onClick={handleApprove}>
+                      <button className={`px-decision-btn px-decision-btn--approve ${activeRx.status === 'Approved' ? 'px-decision-btn--active' : ''}`} type="button" disabled={isApproving || isClarifying} onClick={handleApprove}>
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="20 6 9 17 4 12"/></svg>
                         <span>{isApproving ? 'Approving…' : 'Approve'}</span>
                       </button>
-                      <button className={`px-decision-btn px-decision-btn--clarify ${activeRx.status === 'Clarification' ? 'px-decision-btn--active' : ''}`} type="button" onClick={() => setShowClarificationInput((current) => !current)}>
+                      <button className={`px-decision-btn px-decision-btn--clarify ${activeRx.status === 'Clarification' ? 'px-decision-btn--active' : ''}`} type="button" disabled={isApproving || isClarifying} aria-expanded={showClarificationInput || activeRx.status === 'Clarification' || buildClarificationThread(activeRx).length > 0} onClick={() => { setShowClarificationInput(true); setShowRejectInput(false) }}>
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
                         <span>Clarify</span>
                       </button>
-                      <button className={`px-decision-btn px-decision-btn--reject ${activeRx.status === 'Rejected' ? 'px-decision-btn--active' : ''}`} type="button" onClick={() => setShowRejectInput((current) => !current)}>
+                      <button className={`px-decision-btn px-decision-btn--reject ${activeRx.status === 'Rejected' ? 'px-decision-btn--active' : ''}`} type="button" disabled={isApproving || isClarifying} onClick={() => setShowRejectInput((current) => !current)}>
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                         <span>Reject</span>
                       </button>
@@ -1535,14 +1449,16 @@ function PharmacistDashboardPage() {
                       </div>
                     )}
 
-                    {showClarificationInput && (
-                      <div className="px-clarification-box">
-                        <textarea aria-label="Enter the clarification message for the patient" className="px-clarification-textarea" placeholder="Enter the clarification message for the patient…" value={clarificationNote} onChange={(event) => setClarificationNote(event.target.value)} rows={3} autoFocus />
-                        <div className="px-clarification-actions">
-                          <button className="btn btn--outline btn--sm" type="button" onClick={() => { setShowClarificationInput(false); setClarificationNote('') }}>Cancel</button>
-                          <button className="btn btn--sm px-decision-btn--clarify-confirm" type="button" onClick={() => handleClarification(clarificationNote)} disabled={!clarificationNote.trim()}>Send clarification</button>
-                        </div>
-                      </div>
+                    {(showClarificationInput || activeRx.status === 'Clarification' || buildClarificationThread(activeRx).length > 0) && (
+                      <PrescriptionClarificationChat currentUser={user}
+                        key={activeRx.id}
+                        prescription={activeRx}
+                        viewer="staff"
+                        value={clarificationNote}
+                        onChange={setClarificationNote}
+                        onSend={handleClarification}
+                        focusComposer={showClarificationInput}
+                      />
                     )}
                   </div>
                 </div>
@@ -1558,7 +1474,7 @@ function PharmacistDashboardPage() {
         </div>
       )}
 
-      {activeOrder && <OrderManageModal order={activeOrder} busy={orderSaving} error={ordersError} orderNote={orderNote} setOrderNote={setOrderNote} onClose={() => setActiveOrder(null)} onNextStatus={status => promptOrderStatusUpdate(activeOrder, status)} onSaveNote={() => void saveOrderNote()} />}
+
       {statusConfirm && <OrderStatusConfirmation orderNumber={statusConfirm.order.order_number} status={formatStatus(statusConfirm.nextStatus)} busy={orderSaving} error={ordersError} onClose={() => setStatusConfirm(null)} onConfirm={delivery => void confirmOrderStatusUpdate(delivery)} />}
 
       </div>

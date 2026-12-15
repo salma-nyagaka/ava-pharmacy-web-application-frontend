@@ -56,6 +56,8 @@ export interface PaymentIntent {
 }
 
 export interface Order {
+  placed_at?: string | null
+  events?: Array<{ id: number; event_type: string; created_at: string; message: string }>
   inventory_committed?: boolean
   id: number
   order_number: string
@@ -245,7 +247,9 @@ export async function finalizeCheckout(orderId: number): Promise<Order> {
   return res.data?.data ?? res.data
 }
 
-export async function createReturnRequest(orderId: number, payload: { reason: string; items?: unknown[] }): Promise<unknown> {
-  const res = await apiClient.post(`/orders/${orderId}/return/`, payload)
+export async function createReturnRequest(orderId: number, payload: { reason: string; product_photo: File; receipt: File; request_type?: string }): Promise<unknown> {
+  const data = new FormData()
+  Object.entries(payload).forEach(([key, value]) => data.append(key, value))
+  const res = await apiClient.post(`/orders/${orderId}/return/`, data)
   return res.data?.data ?? res.data
 }

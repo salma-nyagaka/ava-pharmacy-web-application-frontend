@@ -77,6 +77,7 @@ export interface Consultation {
 
 export interface DoctorMessage {
   id: string
+  senderId?: number | null
   sender: 'doctor' | 'patient' | 'system'
   text: string
   sentAtRaw?: string

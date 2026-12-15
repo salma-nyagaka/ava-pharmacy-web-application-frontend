@@ -934,3 +934,13 @@
 .staff-order-details .od-note-form label { font-size: .75rem; }
 .staff-order-details .od-side .btn { min-height: 34px; font-size: .75rem; padding: 7px 12px; border-radius: 7px; }
 @media (max-width: 600px) { .category-management > .staff-order-details { padding: 16px; } .staff-order-details .od-timeline { overflow-x: auto; } }
+
+.pharmacist-order-page { padding:24px; max-width:1400px; margin:0 auto; width:100%; box-sizing:border-box; }
+.pharmacist-order-page .staff-order-details { padding:0; }
+.pharmacist-order-page .od-header { margin-bottom:20px; }
+.pharmacist-order-page .od-actions-panel { display:grid; gap:12px; }
+.pharmacist-order-page .od-actions-panel > .btn { width:100%; min-height:42px; background:#2563eb; border-color:#2563eb; color:white; }
+.pharmacist-order-page .od-manage-state { margin:0; font-size:12px; line-height:1.6; }
+.pharmacist-order-page .od-manage-hint { margin:0; font-size:11px; line-height:1.5; color:#64748b; }
+.pharmacist-order-page .od-side .btn--primary { background:#2563eb; border-color:#2563eb; box-shadow:none; }
+@media(max-width:600px) { .pharmacist-order-page { padding:16px; } }

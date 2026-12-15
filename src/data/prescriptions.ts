@@ -32,13 +32,21 @@ export interface PrescriptionAuditEntry {
   action: string
 }
 
+export interface PrescriptionMessageAttachment {
+  id?: number
+  url: string
+  name: string
+}
+
 export interface PrescriptionClarificationMessage {
   id: number
+  senderId?: number | null
   senderRole: 'patient' | 'pharmacist' | 'admin' | 'system'
   senderName: string
   senderDisplay: string
   message: string
   createdAt: string
+  attachments?: PrescriptionMessageAttachment[]
 }
 
 export interface PrescriptionRecord {

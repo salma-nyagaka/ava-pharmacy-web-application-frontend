@@ -16,16 +16,19 @@ type UploadPayload = {
   notes?: string
   files: File[]
   botChallengeToken?: string
-  requestedItem?: {
-    name: string
-    productId?: number | null
-    selectedInventoryId?: number | null
-    variantId?: number | null
-    quantity?: number
-  }
+  requestedItems?: PrescriptionUploadItem[]
+}
+
+export type PrescriptionUploadItem = {
+  name: string
+  productId: number
+  variantId: number
+  selectedInventoryId?: number | null
+  quantity?: number
 }
 
 type ApiPrescriptionFile = {
+  id?: number
   file: string
   filename: string
 }
@@ -63,11 +66,13 @@ type ApiPrescriptionAudit = {
 
 type ApiClarificationMessage = {
   id: number
+  sender?: number | null
   sender_role: 'patient' | 'pharmacist' | 'admin' | 'system'
   sender_name?: string
   sender_display?: string
   message: string
   created_at: string
+  attachments?: ApiPrescriptionFile[]
 }
 
 type ApiPrescription = {
@@ -247,11 +252,13 @@ function mapPrescription(record: ApiPrescription): PrescriptionRecord {
     clarificationMessage: record.clarification_message || '',
     clarificationMessages: (record.clarification_messages || []).map((entry) => ({
       id: entry.id,
+      senderId: entry.sender,
       senderRole: entry.sender_role,
       senderName: entry.sender_name || '',
       senderDisplay: entry.sender_display || entry.sender_name || 'Care team',
       message: entry.message,
       createdAt: entry.created_at,
+      attachments: (entry.attachments || []).filter((file) => file.file).map((file) => ({ id: file.id, url: file.file, name: file.filename })),
     })),
     audit: (record.audit_logs || []).map((entry) => ({
       time: entry.timestamp,
@@ -306,15 +313,16 @@ export const prescriptionService = {
     formData.append('patient_name', payload.patient)
     formData.append('doctor_name', payload.doctor || '')
     formData.append('notes', payload.notes || '')
-    if (payload.requestedItem?.name) {
-      formData.append('items_json', JSON.stringify([{
-        name: payload.requestedItem.name,
-        product_id: payload.requestedItem.productId ?? null,
-        variant_id: payload.requestedItem.variantId ?? null,
+    if (payload.requestedItems?.length) {
+      formData.append('items_json', JSON.stringify(payload.requestedItems.map((item) => ({
+        name: item.name,
+        product_id: item.productId,
+        variant_id: item.variantId,
+        selected_inventory_id: item.selectedInventoryId ?? null,
         dose: '',
         frequency: '',
-        quantity: payload.requestedItem.quantity ?? 1,
-      }]))
+        quantity: item.quantity ?? 1,
+      }))))
     }
     payload.files.forEach((file) => formData.append('files', file))
     appendBotPayload(formData, '', payload.botChallengeToken ?? '')
@@ -331,6 +339,17 @@ export const prescriptionService = {
         notes: payload.notes,
         files: payload.files.map((file) => file.name),
       })
+      if (payload.requestedItems?.length) {
+        nextRecords[0].items = payload.requestedItems.map((item) => ({
+          name: item.name,
+          productId: item.productId,
+          variantId: item.variantId,
+          selectedInventoryId: item.selectedInventoryId,
+          dose: '',
+          frequency: '',
+          qty: item.quantity ?? 1,
+        }))
+      }
       savePrescriptionRecords(nextRecords)
       return { data: nextRecords }
     }
@@ -418,15 +437,22 @@ export const prescriptionService = {
     const response = await apiClient.patch(`/prescriptions/${backendId}/edit/`, formData)
     return { data: mapPrescription(response.data?.data ?? response.data) }
   },
-  resubmit: async (backendId: number, files: File[]) => {
+  resubmit: async (backendId: number, files: File[], message = '') => {
     const formData = new FormData()
     files.forEach((file) => formData.append('files', file))
+    if (message.trim()) formData.append('notes', message.trim())
     await apiClient.patch(`/prescriptions/${backendId}/resubmit/`, formData)
     return prescriptionService.list()
   },
   replyToClarification: async (backendId: number, message: string) => {
     await apiClient.post(`/prescriptions/${backendId}/clarification-replies/`, { message })
     return prescriptionService.list()
+  },
+  adminClarification: async (backendId: number, message: string) => {
+    const response = await apiClient.patch(`/prescriptions/${backendId}/update/`, {
+      status: 'clarification', dispatch_status: 'not_started', pharmacist_notes: message.trim(),
+    })
+    return { data: mapPrescription(response.data?.data ?? response.data) }
   },
   pharmacistAssign: async (backendId: number) => {
     await apiClient.post(`/pharmacist/prescriptions/${backendId}/assign/`)

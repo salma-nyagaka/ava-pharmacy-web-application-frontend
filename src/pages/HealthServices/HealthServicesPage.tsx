@@ -5,15 +5,11 @@ import { formatWhatsAppHref } from '../../services/siteSettingsService'
 
 type Service = {
   key: string
-  category: string
   title: string
   hook: string
-  turnaround: string
   price: string
-  features: string[]
   path: string
   cta: string
-  badge?: string
   icon: React.ReactNode
 }
 
@@ -27,15 +23,11 @@ function ServiceCardFrame({ service, children }: { service: Service; children: R
 const services: Service[] = [
   {
     key: 'doctor',
-    category: 'Consultation',
     title: 'Doctor Consultation',
     hook: 'Talk to a licensed GP or specialist online.',
-    turnaround: 'Online consultation',
     price: 'Fee shown at booking',
-    features: ['Choose an available clinician', 'Digital prescription tools', 'Secure chat'],
     path: '/doctor-consultation',
     cta: 'Book a consultation',
-    badge: 'Popular',
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true">
         <path d="M22 12h-4l-3 9L9 3l-3 9H2"/>
@@ -44,12 +36,9 @@ const services: Service[] = [
   },
   {
     key: 'prescription',
-    category: 'Pharmacy',
     title: 'Prescription Review',
-    hook: 'Upload an Rx for fast review by a licensed pharmacist.',
-    turnaround: 'Pharmacist review',
+    hook: 'Have your prescription checked by a pharmacist.',
     price: 'Free review',
-    features: ['Licensed pharmacist check', 'Delivery or pickup'],
     path: '/prescriptions',
     cta: 'Upload prescription',
     icon: (
@@ -63,12 +52,9 @@ const services: Service[] = [
   },
   {
     key: 'pediatric',
-    category: 'Pediatrics',
     title: 'Pediatric Consultation',
-    hook: 'Child health guidance for infants, toddlers and teens.',
-    turnaround: 'Online consultation',
+    hook: 'Online care for children aged 0–18.',
     price: 'Fee shown at booking',
-    features: ['Ages 0–18 covered', 'Guardian consent captured'],
     path: '/pediatric-consultation',
     cta: 'Book for your child',
     icon: (
@@ -81,15 +67,11 @@ const services: Service[] = [
   },
   {
     key: 'lab',
-    category: 'Diagnostics',
     title: 'Lab Tests',
-    hook: 'Your doctor or paediatrician orders tests during your consultation. Track progress and results in your account.',
-    turnaround: 'Ordered by your clinician',
-    price: 'Results in your account',
-    features: [],
+    hook: 'Clinician-ordered tests, with results in your account.',
+    price: '',
     path: '/doctor-consultation',
     cta: 'Consult a doctor',
-    badge: 'Lab services',
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true">
         <path d="M14.5 2v14.5a4.5 4.5 0 0 1-9 0V2"/>
@@ -128,32 +110,15 @@ function HealthServicesPage() {
             {services.map((service) => (
               <li key={service.key}>
                 <ServiceCardFrame service={service}>
-                  <span className="hs-service-card__tag">
-                    {service.badge && <span className="hs-service-card__badge">{service.badge}</span>}
-                    <span className="hs-service-card__category">{service.category}</span>
-                  </span>
                   <div className="hs-service-card__main">
                     <span className="hs-service-card__icon">{service.icon}</span>
                     <div className="hs-service-card__body">
                       <h3 className="hs-service-card__title">{service.title}</h3>
                       <p className="hs-service-card__hook">{service.hook}</p>
-                      {service.features.length > 0 && <ul className="hs-service-card__chips">
-                        {service.features.map((feature) => (
-                          <li key={feature} className="hs-service-card__chip">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true">
-                              <polyline points="20 6 9 17 4 12" />
-                            </svg>
-                            {feature}
-                          </li>
-                        ))}
-                      </ul>}
                     </div>
                   </div>
                   <div className="hs-service-card__footer">
-                    <span className="hs-service-card__meta">
-                      <span className="hs-service-card__turnaround">{service.turnaround}</span>
-                      <span className="hs-service-card__price">{service.price}</span>
-                    </span>
+                    {service.key !== 'lab' && <span className="hs-service-card__price">{service.price}</span>}
                     {service.key === 'lab' ? <div className="hs-service-card__consult-links">
                       <Link to="/doctor-consultation" className="hs-service-card__link">Consult a doctor <span aria-hidden="true">→</span></Link>
                       <Link to="/pediatric-consultation" className="hs-service-card__link">Consult a paediatrician <span aria-hidden="true">→</span></Link>

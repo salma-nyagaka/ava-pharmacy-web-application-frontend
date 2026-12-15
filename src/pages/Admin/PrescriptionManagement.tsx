@@ -1,3 +1,6 @@
+import PrescriptionClarificationChat from '../../components/PrescriptionClarificationChat'
+import { buildClarificationThread } from '../../utils/prescriptionConversation'
+import { useSearchParams } from 'react-router-dom'
 import PrescriptionVerificationPanel from '../../components/PrescriptionVerificationPanel'
 import { useAdminRecordStats } from '../../hooks/useAdminRecordStats'
 import { formatStatus } from '../../utils/formatStatus'
@@ -15,9 +18,12 @@ const DISPATCH_STEPS: DispatchStatus[] = ['Not started', 'Queued', 'Packed', 'Di
 
 function PrescriptionManagement() {
   const { user } = useAuth()
+  const [params, setParams] = useSearchParams()
+  const overdueOnly = params.get('overdue') === '1'
   const [prescriptions, setPrescriptions] = useState<PrescriptionRecord[]>([])
   const [searchTerm, setSearchTerm] = useState('')
-  const [selectedStatus, setSelectedStatus] = useState<'all' | PrescriptionStatus>('all')
+  const initialStatus = params.get('status') as PrescriptionStatus
+  const [selectedStatus, setSelectedStatus] = useState<'all' | PrescriptionStatus>(['Pending', 'Approved', 'Clarification', 'Rejected'].includes(initialStatus) ? initialStatus : 'all')
   const [selectedDispatch, setSelectedDispatch] = useState<'all' | DispatchStatus>('all')
   const [selectedPharmacist, setSelectedPharmacist] = useState('all')
   const [currentPage, setCurrentPage] = useState(1)
@@ -27,10 +33,19 @@ function PrescriptionManagement() {
   const [showOverride, setShowOverride] = useState(false)
   const [showClarificationInput, setShowClarificationInput] = useState(false)
   const [clarificationNote, setClarificationNote] = useState('')
+  const [isClarifying, setIsClarifying] = useState(false)
 
   useEffect(() => {
     void prescriptionService.list().then((r) => setPrescriptions(r.data))
   }, [])
+
+  useEffect(() => {
+    if (!activeRx) return
+    const timer = window.setInterval(() => {
+      void prescriptionService.list().then((response) => setPrescriptions(response.data)).catch(() => undefined)
+    }, 5000)
+    return () => window.clearInterval(timer)
+  }, [activeRx?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { setCurrentPage(1) }, [searchTerm, selectedStatus, selectedDispatch, selectedPharmacist])
 
@@ -61,11 +76,22 @@ function PrescriptionManagement() {
     void updateRx(activeRx.id, { status: 'Approved', pharmacist: actor }, `Approved by ${actor}`)
   }
 
-  const handleClarification = (note: string) => {
-    if (!activeRx) return
-    void updateRx(activeRx.id, { status: 'Clarification', dispatchStatus: 'Not started', pharmacist: actor }, `Clarification requested by ${actor}${note ? ': ' + note : ''}`)
-    setShowClarificationInput(false)
-    setClarificationNote('')
+  const handleClarification = async (note: string) => {
+    if (!activeRx || isClarifying) return
+    const trimmed = note.trim()
+    if (!trimmed) return
+    setIsClarifying(true)
+    try {
+      if (activeRx.backendId) {
+        const response = await prescriptionService.adminClarification(activeRx.backendId, trimmed)
+        setPrescriptions((current) => current.map((rx) => rx.id === response.data.id ? response.data : rx))
+        logAdminAction({ action: 'Clarification requested', entity: 'Prescription', entityId: activeRx.id, detail: trimmed })
+      } else {
+        await updateRx(activeRx.id, { status: 'Clarification', dispatchStatus: 'Not started', pharmacist: actor, notes: trimmed, clarificationMessage: trimmed }, `Clarification requested by ${actor}: ${trimmed}`)
+      }
+    } finally {
+      setIsClarifying(false)
+    }
   }
 
   const handleReject = () => {
@@ -92,12 +118,13 @@ function PrescriptionManagement() {
     const q = searchTerm.trim().toLowerCase()
     return prescriptions.filter((rx) => {
       if (selectedStatus !== 'all' && rx.status !== selectedStatus) return false
+      if (overdueOnly && (rx.status !== 'Pending' || !rx.submittedAt || new Date(rx.submittedAt).getTime() > Date.now() - 86400000)) return false
       if (selectedDispatch !== 'all' && rx.dispatchStatus !== selectedDispatch) return false
       if (selectedPharmacist !== 'all' && rx.pharmacist !== selectedPharmacist) return false
       if (!q) return true
       return [rx.id, rx.patient, rx.pharmacist, rx.doctor].some((v) => v.toLowerCase().includes(q))
     })
-  }, [prescriptions, searchTerm, selectedStatus, selectedDispatch, selectedPharmacist])
+  }, [prescriptions, searchTerm, selectedStatus, selectedDispatch, selectedPharmacist, overdueOnly])
 
   const PAGE_SIZE = 8
   const totalPages = Math.max(1, Math.ceil(filteredPrescriptions.length / PAGE_SIZE))
@@ -191,6 +218,7 @@ function PrescriptionManagement() {
         </div>
       )}
 
+      {overdueOnly && <div className="px-pending-banner" role="status"><span>Pending prescriptions waiting over 24 hours.</span><button type="button" className="cm-clear-filter" onClick={() => setParams(current => { const next = new URLSearchParams(current); next.delete('overdue'); return next })}>Show all pending prescriptions</button></div>}
       {/* Filters */}
       <div className="cm-toolbar">
         <div className="cm-toolbar__right" style={{ marginLeft: 'auto' }}>
@@ -280,8 +308,8 @@ function PrescriptionManagement() {
 
       {/* ── Prescription Detail Modal ── */}
       {activeRx && (
-        <div className="modal-overlay" onClick={() => setActiveRx(null)}>
-          <Dialog onClose={() => setActiveRx(null)} className="px-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-overlay" onClick={() => { if (!isClarifying) setActiveRx(null) }}>
+          <Dialog busy={isClarifying} onClose={() => { if (!isClarifying) setActiveRx(null) }} className="px-modal" onClick={(e) => e.stopPropagation()}>
 
             {/* Modal header */}
             <div className="px-modal__header">
@@ -294,7 +322,7 @@ function PrescriptionManagement() {
               </div>
               <div className="px-modal__header-right">
                 <span className="px-modal__submitted">Submitted {activeRx.submitted}</span>
-                <button aria-label="Close dialog" className="modal__close" type="button" onClick={() => setActiveRx(null)}>×</button>
+                <button aria-label="Close dialog" className="modal__close" type="button" onClick={() => { if (!isClarifying) setActiveRx(null) }}>×</button>
               </div>
             </div>
 
@@ -405,6 +433,7 @@ function PrescriptionManagement() {
                     <button
                       className={`px-decision-btn px-decision-btn--approve ${activeRx.status === 'Approved' ? 'px-decision-btn--active' : ''}`}
                       type="button"
+                      disabled={isClarifying}
                       onClick={handleApprove}
                     >
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="20 6 9 17 4 12"/></svg>
@@ -413,7 +442,9 @@ function PrescriptionManagement() {
                     <button
                       className={`px-decision-btn px-decision-btn--clarify ${activeRx.status === 'Clarification' ? 'px-decision-btn--active' : ''}`}
                       type="button"
-                      onClick={() => setShowClarificationInput((p) => !p)}
+                      disabled={isClarifying}
+                      aria-expanded={showClarificationInput || activeRx.status === 'Clarification' || buildClarificationThread(activeRx).length > 0}
+                      onClick={() => setShowClarificationInput(true)}
                     >
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
                       Clarification
@@ -421,6 +452,7 @@ function PrescriptionManagement() {
                     <button
                       className={`px-decision-btn px-decision-btn--reject ${activeRx.status === 'Rejected' ? 'px-decision-btn--active' : ''}`}
                       type="button"
+                      disabled={isClarifying}
                       onClick={handleReject}
                     >
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
@@ -428,35 +460,8 @@ function PrescriptionManagement() {
                     </button>
                   </div>
 
-                  {/* Clarification input */}
-                  {showClarificationInput && (
-                    <div className="px-clarification-box">
-                      <textarea aria-label="Enter the clarification message for the patient"
-                        className="px-clarification-textarea"
-                        placeholder="Enter the clarification message for the patient…"
-                        value={clarificationNote}
-                        onChange={(e) => setClarificationNote(e.target.value)}
-                        rows={3}
-                        autoFocus
-                      />
-                      <div className="px-clarification-actions">
-                        <button
-                          className="btn btn--outline btn--sm"
-                          type="button"
-                          onClick={() => { setShowClarificationInput(false); setClarificationNote('') }}
-                        >
-                          Cancel
-                        </button>
-                        <button
-                          className="btn btn--sm px-decision-btn--clarify-confirm"
-                          type="button"
-                          onClick={() => handleClarification(clarificationNote)}
-                          disabled={!clarificationNote.trim()}
-                        >
-                          Send clarification
-                        </button>
-                      </div>
-                    </div>
+                  {(showClarificationInput || activeRx.status === 'Clarification' || buildClarificationThread(activeRx).length > 0) && (
+                    <PrescriptionClarificationChat currentUser={user} key={activeRx.id} prescription={activeRx} viewer="staff" value={clarificationNote} onChange={setClarificationNote} onSend={handleClarification} focusComposer={showClarificationInput} />
                   )}
                 </div>
 
@@ -517,7 +522,7 @@ function PrescriptionManagement() {
 
             {/* Footer */}
             <div className="px-modal__footer">
-              <button className="btn btn--outline btn--sm" type="button" onClick={() => setActiveRx(null)}>Close</button>
+              <button className="btn btn--outline btn--sm" type="button" onClick={() => { if (!isClarifying) setActiveRx(null) }}>Close</button>
             </div>
           </Dialog>
         </div>

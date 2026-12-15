@@ -421,15 +421,12 @@ function LoginPage() {
               Remember me
             </label>
 
-            <button type="submit" className="login-submit" disabled={loading || (challengeRequired && !challengeToken)}>
-              {loading ? <><span className="login-spinner" />Signing in…</> : 'Sign in'}
-            </button>
-
-            <div className="login-divider"><span>or</span></div>
-
-            <Link to="/register" className="login-guest">
-              Create an account
-            </Link>
+            <div className="login-actions">
+              <button type="submit" className="login-submit" disabled={loading || (challengeRequired && !challengeToken)}>
+                {loading ? <><span className="login-spinner" />Signing in…</> : 'Sign in'}
+              </button>
+              <Link to="/register" className="login-guest">Create an account</Link>
+            </div>
           </form>
           )}
 

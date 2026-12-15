@@ -61,8 +61,8 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: var(--space-3) var(--space-3) 0;
+  gap: 24px;
+  padding: 24px 20px 0;
   border-radius: var(--radius-lg);
   background: linear-gradient(180deg, #ffffff 0%, var(--service-tint) 145%);
   border: 1px solid var(--color-border);
@@ -120,37 +120,10 @@
   border-color: var(--service-accent);
 }
 
-/* Tag row: badge + category eyebrow */
-.hs-service-card__tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-}
-.hs-service-card__category {
-  font-size: 0.62rem;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-  color: var(--service-accent-dark);
-}
-.hs-service-card__badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 0.18rem 0.5rem;
-  border-radius: var(--radius-full);
-  background: var(--service-tint);
-  color: var(--service-accent-dark);
-  border: 1px solid var(--service-border);
-  font-size: 0.58rem;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-}
-
-/* Main row: icon + body */
+/* Stack the icon above the copy to give titles room. */
 .hs-service-card__main {
   display: flex;
+  flex-direction: column;
   gap: var(--space-3);
   align-items: flex-start;
 }
@@ -189,44 +162,15 @@
   margin: 0;
 }
 
-/* Feature chips */
-.hs-service-card__chips {
-  list-style: none;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.3rem;
-  margin: 0;
-  padding: 0;
-}
-.hs-service-card__chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.28rem;
-  padding: 0.2rem 0.5rem;
-  border-radius: var(--radius-full);
-  background: #fff;
-  border: 1px solid var(--color-border-light);
-  font-size: 0.66rem;
-  font-weight: 600;
-  color: var(--color-ink-soft);
-  transition: background var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
-}
-.hs-service-card__chip svg { width: 11px; height: 11px; color: var(--service-accent); flex-shrink: 0; }
-.hs-service-card:hover .hs-service-card__chip {
-  background: var(--service-tint);
-  border-color: var(--service-border);
-  color: var(--color-ink);
-}
-
-/* Footer: meta + link (tinted strip) */
+/* Keep pricing and actions on separate lines. */
 .hs-service-card__footer {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  flex-direction: column;
+  align-items: stretch;
   gap: var(--space-3);
   margin-top: auto;
-  margin-inline: calc(-1 * var(--space-3));
-  padding: 10px var(--space-3);
+  margin-inline: -20px;
+  padding: 16px 20px;
   background: var(--service-tint);
   border-top: 1px solid var(--color-border-light);
   transition: background var(--transition-fast), border-color var(--transition-fast);
@@ -234,16 +178,6 @@
 .hs-service-card:hover .hs-service-card__footer {
   background: var(--service-tint);
   border-top-color: var(--service-border);
-}
-.hs-service-card__meta {
-  display: flex;
-  flex-direction: column;
-  gap: 0.1rem;
-}
-.hs-service-card__turnaround {
-  font-size: 0.72rem;
-  font-weight: 700;
-  color: var(--color-ink);
 }
 .hs-service-card__price {
   font-size: 0.66rem;
@@ -257,7 +191,8 @@
   font-size: 0.76rem;
   font-weight: 700;
   color: var(--service-accent-dark);
-  white-space: nowrap;
+  justify-content: space-between;
+  text-decoration: none;
 }
 .hs-service-card__link span {
   display: inline-flex;

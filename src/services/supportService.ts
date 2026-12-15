@@ -1,8 +1,9 @@
 import { apiClient } from '../lib/apiClient'
 import type { SupportChannel, SupportNote, SupportPriority, SupportStatus, SupportTicket } from '../data/support'
 
-type ApiSupportNote = { created_at: string; author_name: string; message: string; is_internal: boolean }
+type ApiSupportNote = { id?: number; author?: number; created_at: string; author_name: string; message: string; is_internal: boolean }
 type ApiSupportTicket = {
+  customer?: number
   id: number
   reference: string
   customer_name: string
@@ -50,6 +51,7 @@ function unwrapCollection(payload: unknown): ApiSupportTicket[] {
 function mapTicket(ticket: ApiSupportTicket): SupportTicket {
   return {
     backendId: ticket.id,
+    customerId: ticket.customer,
     id: ticket.reference,
     customer: ticket.customer_name,
     email: ticket.customer_email,
@@ -62,6 +64,7 @@ function mapTicket(ticket: ApiSupportTicket): SupportTicket {
     assignedToId: ticket.assigned_to,
     createdAt: new Date(ticket.created_at).toLocaleString('en-KE'),
     notes: (ticket.notes ?? []).map((note) => ({
+      id: note.id, authorId: note.author, createdAt: note.created_at,
       time: new Date(note.created_at).toLocaleString('en-KE'),
       author: note.author_name || 'System',
       message: note.message,
@@ -84,6 +87,25 @@ async function listTickets(): Promise<SupportTicket[]> {
 }
 
 export const supportService = {
+  async unreadCount(): Promise<number> {
+    const response = await apiClient.get('/support/unread/')
+    return Number((response.data?.data ?? response.data).unread_count) || 0
+  },
+  async markRead(ticketId: number, throughNoteId: number) {
+    await apiClient.post(`/support/tickets/${ticketId}/read/`, { through_note_id: throughNoteId })
+  },
+  async save(ticketId: number, updates: Partial<SupportTicket>) {
+    const payload: Record<string, unknown> = {}
+    if (updates.status) payload.status = statusValues[updates.status]
+    if (updates.priority) payload.priority = priorityValues[updates.priority]
+    if ('assignedToId' in updates) payload.assigned_to = updates.assignedToId
+    const response = await apiClient.patch(`/support/tickets/${ticketId}/`, payload)
+    return mapTicket((response.data?.data ?? response.data) as ApiSupportTicket)
+  },
+  async reply(ticketId: number, message: string, isInternal = false) {
+    const response = await apiClient.post(`/support/tickets/${ticketId}/notes/`, { message, is_internal: isInternal })
+    return mapTicket((response.data?.data ?? response.data) as ApiSupportTicket)
+  },
   async create(payload: { subject: string; channel: string; reference_id?: string }) {
     const response=await apiClient.post('/support/tickets/',payload)
     return mapTicket(((response.data as {data?: ApiSupportTicket}).data ?? response.data) as ApiSupportTicket)

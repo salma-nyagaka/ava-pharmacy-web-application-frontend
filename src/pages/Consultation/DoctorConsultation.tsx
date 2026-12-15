@@ -1,3 +1,4 @@
+import { isOwnChatMessage } from '../../utils/chatMessageOwnership'
 import ClinicalNotes from '../../components/ClinicalNotes'
 import { preferredScrollBehavior } from '../../utils/motion'
 import { formatStatus } from '../../utils/formatStatus'
@@ -1161,7 +1162,7 @@ function DoctorConsultation() {
 
               <div className="dc-chat__messages">
                 {currentConsultation.messages.length === 0 && (
-                  <div className="dc-msg dc-msg--doctor">
+                  <div className="dc-msg dc-msg--doctor" data-chat-side="incoming">
                     <div className="dc-msg__avatar">{getInitials(clinicianName)}</div>
                     <div className="dc-msg__bubble">
                       <p>Your consultation has started. You can send your first message now.</p>
@@ -1183,9 +1184,9 @@ function DoctorConsultation() {
                       <Link className="btn btn--outline btn--sm" to={dispensing?.backendId ? `/prescriptions?prescription=${dispensing.backendId}` : '/prescriptions'}>View prescription</Link>
                     </div>
                   }
-                  const isPatient = message.sender === user?.id
+                  const isPatient = isOwnChatMessage(message.sender, user?.id)
                   return (
-                    <div key={message.id} className={`dc-msg dc-msg--${isPatient ? 'patient' : 'doctor'}`}>
+                    <div key={message.id} data-chat-side={isPatient ? 'outgoing' : 'incoming'} className={`dc-msg dc-msg--${isPatient ? 'patient' : 'doctor'}`}>
                       {!isPatient && (
                         <div className="dc-msg__avatar">{getInitials(clinicianName)}</div>
                       )}

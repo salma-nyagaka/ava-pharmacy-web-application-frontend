@@ -1,0 +1,8 @@
+/* Message direction always follows the signed-in sender, across every chat. */
+#root [data-chat-side="outgoing"] { align-self: flex-end; margin-left: auto; margin-right: 0; }
+#root [data-chat-side="incoming"] { align-self: flex-start; margin-left: 0; margin-right: auto; }
+#root .dc-msg[data-chat-side="outgoing"], #root .dd-sp-msg[data-chat-side="outgoing"] { flex-direction: row-reverse; }
+#root .dc-msg[data-chat-side="incoming"], #root .dd-sp-msg[data-chat-side="incoming"] { flex-direction: row; }
+#root .dd-sp-msg[data-chat-side] { width: 100%; justify-content: flex-start; }
+#root .rx-chat__message[data-chat-side="incoming"], #root .support-chat__message[data-chat-side="incoming"], #root .asupport-message[data-chat-side="incoming"], #root .dc-msg[data-chat-side="incoming"] .dc-msg__bubble, #root .dd-sp-msg[data-chat-side="incoming"] .dd-sp-msg-bubble { border-radius: 12px 12px 12px 3px; }
+#root .rx-chat__message[data-chat-side="outgoing"], #root .support-chat__message[data-chat-side="outgoing"], #root .asupport-message[data-chat-side="outgoing"], #root .dc-msg[data-chat-side="outgoing"] .dc-msg__bubble, #root .dd-sp-msg[data-chat-side="outgoing"] .dd-sp-msg-bubble { border-radius: 12px 12px 3px 12px; }

@@ -1,3 +1,4 @@
+import SupportUnreadBadge from '../SupportUnreadBadge'
 import '../../styles/admin/AdminWorkspace.css'
 import Dialog from '../Dialog/Dialog'
 import { CSSProperties, ReactNode, useEffect, useState } from 'react'
@@ -18,7 +19,7 @@ type AdminNavSection = {
   label: string
 }
 
-const GREEN_ACCENT = '#10b981'
+const GREEN_ACCENT = '#0f766e'
 const EXPANDED_WIDTH = 240
 const COLLAPSED_WIDTH = 88
 const COMPACT_MEDIA_QUERY = '(max-width: 1023px)'
@@ -235,6 +236,18 @@ const NAV_SECTIONS: AdminNavSection[] = [
   },
 ]
 
+const ALL_NAV_ITEMS = NAV_SECTIONS.flatMap(section => section.items)
+const PRIMARY_ITEMS: AdminNavItem[] = [
+  { ...ALL_NAV_ITEMS.find(item => item.to === '/admin/dashboard')!, label: 'Home' },
+  ALL_NAV_ITEMS.find(item => item.to === '/admin/orders')!,
+  ALL_NAV_ITEMS.find(item => item.to === '/admin/prescriptions')!,
+  { ...ALL_NAV_ITEMS.find(item => item.to === '/admin/products-stock')!, label: 'Inventory' },
+  { label: 'Reports', to: '/admin/dashboard?view=reports', icon: <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" width="18" height="18"><path d="M4 20V9M12 20V4M20 20v-7" /></svg> },
+]
+const MORE_SECTIONS = NAV_SECTIONS.map(section => ({ ...section, items: section.items.filter(item =>
+  !PRIMARY_ITEMS.some(primary => primary.to === item.to) && item.to !== '/admin/settings',
+)})).filter(section => section.items.length > 0)
+
 function getInitials(name: string) {
   const parts = name.trim().split(/\s+/).filter(Boolean)
   if (parts.length === 0) return 'A'
@@ -263,7 +276,7 @@ function isItemActive(
   }
 
   if (!targetSearch) {
-    return true
+    return targetPath !== '/admin/dashboard' || new URLSearchParams(search).get('view') !== 'reports'
   }
 
   const currentParams = new URLSearchParams(search)
@@ -335,7 +348,10 @@ function AdminLayout() {
       <header className="workspace-mobile-bar">
         <button className="btn btn--outline" type="button" aria-label="Open navigation"
           aria-expanded={!isCollapsed} aria-controls="admin-navigation"
-          onClick={() => setIsSidebarExpanded(true)}>☰ Menu</button>
+          onClick={() => setIsSidebarExpanded(true)}>
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" width="18" height="18"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
+          Menu
+        </button>
         <strong>Admin</strong>
       </header>
       {isCompactViewport && !isCollapsed && <button className="workspace-nav-backdrop" type="button" tabIndex={-1} aria-label="Close navigation" onClick={() => setIsSidebarExpanded(false)} />}
@@ -375,40 +391,43 @@ function AdminLayout() {
           </div>
 
           <nav id="admin-navigation" aria-label="Admin navigation" className="admin-layout__nav">
-            {NAV_SECTIONS.map((section) => (
-              <div key={section.label} className="admin-layout__section">
+            <div className="admin-layout__section-links">
+              {PRIMARY_ITEMS.map(item => {
+                const active = isItemActive(location.pathname, location.search, item)
+                return <NavLink key={item.label} to={item.to} onClick={handleNavClick}
+                  aria-current={active ? 'page' : 'false'} end={!item.matchChildren}
+                  className={`admin-layout__link${active ? ' admin-layout__link--active' : ''}`}>
+                  <span className="admin-layout__link-icon" aria-hidden="true">{item.icon}</span>
+                  <span className="admin-layout__link-label">{item.label}</span>
+                </NavLink>
+              })}
+            </div>
+            <details className="admin-layout__more" open={MORE_SECTIONS.some(section => section.items.some(item => isItemActive(location.pathname, location.search, item))) || undefined}>
+              <summary>More tools <SupportUnreadBadge /></summary>
+              {MORE_SECTIONS.map(section => <div key={section.label} className="admin-layout__section">
                 <p className="admin-layout__section-label">{section.label}</p>
-                <div className="admin-layout__section-links">
-                  {section.items.map((item) => {
-                    const active = isItemActive(location.pathname, location.search, item)
-
-                    return (
-                      <NavLink
-                        key={item.label}
-                        className={`admin-layout__link${active ? ' admin-layout__link--active' : ''}`}
-                        end={!item.matchChildren}
-                        onClick={handleNavClick}
-                        title={isCollapsed ? item.label : undefined}
-                        to={item.to}
-                      >
-                        <span className="admin-layout__link-icon">{item.icon}</span>
-                        <span className="admin-layout__link-label">{item.label}</span>
-                      </NavLink>
-                    )
-                  })}
-                </div>
-              </div>
-            ))}
+                <div className="admin-layout__section-links">{section.items.map(item => {
+                  const active = isItemActive(location.pathname, location.search, item)
+                  return <NavLink key={item.label} to={item.to} onClick={handleNavClick}
+                    aria-current={active ? 'page' : 'false'} end={!item.matchChildren}
+                    className={`admin-layout__link${active ? ' admin-layout__link--active' : ''}`}>
+                    <span className="admin-layout__link-icon" aria-hidden="true">{item.icon}</span>
+                    <span className="admin-layout__link-label">{item.label}</span>
+                    {item.to === '/admin/support' && <SupportUnreadBadge />}
+                  </NavLink>
+                })}</div>
+              </div>)}
+            </details>
           </nav>
 
           <div className="admin-layout__footer">
-            <div className="admin-layout__user">
+            <details className="admin-layout__profile"><summary className="admin-layout__user">
               <span className="admin-layout__avatar" aria-hidden="true">{userInitials}</span>
               <span className="admin-layout__user-meta">
                 <strong>{displayName}</strong>
                 <span>{formatRole(user?.role)}</span>
               </span>
-            </div>
+            </summary><NavLink className="admin-layout__profile-settings" to="/admin/settings" onClick={handleNavClick}>Account & store settings</NavLink></details>
 
             <button
               aria-label="Log out"

@@ -1,3 +1,4 @@
+import ReturnEvidence from '../../components/ReturnEvidence'
 import { useAuth } from '../../context/AuthContext'
 import OrderManageModal from '../../components/OrderManageModal'
 import { recordDeliveryConfirmation, orderUpdateError, type DeliveryConfirmation } from '../../services/adminOrderService'
@@ -8,7 +9,7 @@ import { useAdminRecordStats } from '../../hooks/useAdminRecordStats'
 import { formatStatus, formatPaymentMethod } from '../../utils/formatStatus'
 import Dialog from '../../components/Dialog/Dialog'
 import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { addAdminOrderNote, listAdminOrders, refundAdminOrder, type AdminOrder, updateAdminOrder } from '../../services/adminOrderService'
 import '../../styles/admin/OrderManagement.css'
 import '../../styles/admin/shared/AdminEntityManagement.css'
@@ -44,6 +45,9 @@ function compareCreatedAt(left?: string | null, right?: string | null): number {
 
 function OrderManagementLive() {
   const { user } = useAuth()
+  const [params, setParams] = useSearchParams()
+  const processingQueue = params.get('queue') === 'to_process'
+  const overdueOnly = params.get('overdue') === '1'
   const canRefund = user?.role === 'admin'
   const [searchTerm, setSearchTerm] = useState('')
   const [selectedStatus, setSelectedStatus] = useState('all')
@@ -82,6 +86,8 @@ function OrderManagementLive() {
   const filteredOrders = useMemo(() => {
     const query = searchTerm.trim().toLowerCase()
     return orders.filter((order) => {
+      if (processingQueue && !['pending', 'paid', 'processing'].includes(order.status)) return false
+      if (overdueOnly && new Date(order.created_at).getTime() > Date.now() - 86400000) return false
       const returns = order.return_requests ?? []
       if (returnFilter === 'with_returns' && returns.length === 0) return false
       if (returnFilter === 'open_returns' && !returns.some(request => ['requested', 'approved', 'received'].includes(request.status))) return false
@@ -96,7 +102,7 @@ function OrderManagementLive() {
       ].join(' ').toLowerCase().includes(query)
       return matchesStatus && matchesQuery
     })
-  }, [orders, searchTerm, selectedStatus, paymentStatus, returnFilter])
+  }, [orders, searchTerm, selectedStatus, paymentStatus, returnFilter, processingQueue, overdueOnly])
 
   const sortedOrders = useMemo(() => {
     const items = [...filteredOrders]
@@ -117,7 +123,7 @@ function OrderManagementLive() {
 
   useEffect(() => {
     setCurrentPage(1)
-  }, [searchTerm, selectedStatus, paymentStatus, returnFilter, sortField, sortDirection])
+  }, [searchTerm, selectedStatus, paymentStatus, returnFilter, sortField, sortDirection, processingQueue, overdueOnly])
 
   const syncOrderInState = (updatedOrder: AdminOrder) => {
     setOrders((prev) => prev.map((order) => (order.id === updatedOrder.id ? updatedOrder : order)))
@@ -273,6 +279,7 @@ function OrderManagementLive() {
         ))}
       </div>
 
+      {(processingQueue || overdueOnly) && <div className="px-pending-banner" role="status"><span>{overdueOnly ? 'Orders awaiting a next step for over 24 hours.' : 'Showing pending, paid, and processing orders.'}</span><button type="button" className="cm-clear-filter" onClick={() => setParams(current => { const next = new URLSearchParams(current); next.delete('queue'); next.delete('overdue'); return next })}>Show all orders</button></div>}
       <div className="cm-toolbar">
         <div className="cm-search-box">
           <svg className="cm-search-box__icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
@@ -385,6 +392,7 @@ function OrderManagementLive() {
                               {request.requested_refund_amount && <p>Requested refund: {formatCurrency(request.requested_refund_amount)}</p>}
                               <small>{formatDate(request.created_at)}</small>
                               {request.resolution_notes && <p>Resolution: {request.resolution_notes}</p>}
+                              <ReturnEvidence productPhoto={request.product_photo} receipt={request.receipt}/>
                             </div>
                           ))}
                         </details>

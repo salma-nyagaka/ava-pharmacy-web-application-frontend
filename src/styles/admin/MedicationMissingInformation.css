@@ -1,0 +1,16 @@
+.medication-gaps .sr-heading h2 { margin: 0 0 6px; font-size: 1.2rem; }
+.mg-scope { color: #64748b; font-size: .85rem; line-height: 1.6; margin: 16px 0; }
+.mg-filters { display: flex; flex-wrap: wrap; gap: 10px; }
+.mg-filters input { flex: 1 1 260px; }
+.mg-table { min-width: 850px; }
+.mg-table > tbody > tr > td:first-child { max-width: 420px; white-space: normal; }
+.mg-count, .mg-complete { display: inline-block; padding: 4px 9px; border-radius: 6px; font-size: .8rem; white-space: nowrap; color: #92400e; background: #fffbeb; }
+.mg-complete { color: #047857; background: #ecfdf5; }
+.mg-details { padding: 20px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; white-space: normal; }
+.mg-details-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.mg-details h3 { margin: 0; font-size: 1rem; max-width: 650px; }
+.mg-details h4 { margin: 20px 0 10px; font-size: .9rem; }
+.mg-fields { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.mg-fields li { padding: 5px 10px; color: #92400e; background: #fff7ed; border: 1px solid #fed7aa; border-radius: 6px; font-size: .8rem; }
+.mg-details .cm-table { background: white; }
+.mg-details .cm-table td { white-space: normal; }
