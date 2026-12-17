@@ -1,3 +1,4 @@
+import { orderPaymentReference } from '../utils/orderPaymentReference'
 import type { Order as ApiOrder } from '../services/orderService'
 
 export type OrderStatus = 'Pending' | 'Confirmed' | 'Processing' | 'In Transit' | 'Delivered' | 'Cancelled' | 'Refunded'
@@ -61,7 +62,7 @@ function formatDate(value?: string | null) {
 function formatPaymentMethod(method: string) {
   switch (method) {
     case 'mpesa_stk':
-      return 'M-Pesa STK Push'
+      return 'M-Pesa prompt'
     case 'mpesa_paybill':
       return 'M-Pesa Paybill'
     case 'card':
@@ -147,7 +148,7 @@ export function mapApiOrder(order: ApiOrder): Order {
     address: buildAddress(order),
     payment: formatPaymentMethod(order.payment_method),
     paymentStatus: formatPaymentStatus(order.payment_status),
-    paymentReference: order.payment_reference || '',
+    paymentReference: orderPaymentReference(order).receipt || orderPaymentReference(order).trackingId,
     canCancel: ['draft', 'pending', 'paid'].includes(order.status),
   }
 }

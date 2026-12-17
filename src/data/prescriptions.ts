@@ -8,11 +8,19 @@ export interface PrescriptionItem {
   productName?: string
   productSlug?: string
   productImage?: string | null
+  selectedInventoryId?: number | null
+  selectedBranch?: string
   variantId?: number | null
   variantName?: string
   variantSku?: string
   dose: string
   frequency: string
+  administrationRoute?: string
+  instructions?: string
+  isRefill?: boolean
+  refillInterval?: number | null
+  refillUnit?: 'days' | 'months'
+  nextRefillAt?: string | null
   duration?: string
   qty: number
   quantityMeasurement?: string
@@ -24,13 +32,21 @@ export interface PrescriptionAuditEntry {
   action: string
 }
 
+export interface PrescriptionMessageAttachment {
+  id?: number
+  url: string
+  name: string
+}
+
 export interface PrescriptionClarificationMessage {
   id: number
+  senderId?: number | null
   senderRole: 'patient' | 'pharmacist' | 'admin' | 'system'
   senderName: string
   senderDisplay: string
   message: string
   createdAt: string
+  attachments?: PrescriptionMessageAttachment[]
 }
 
 export interface PrescriptionRecord {

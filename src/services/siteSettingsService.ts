@@ -8,6 +8,7 @@ export interface SiteSettings {
   supportEmail: string
   supportPhone: string
   whatsappPhone: string
+  storeLocations: string[]
   supportAddress: string
   supportHours: string
   postalAddress: string
@@ -36,8 +37,9 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   supportEmail: 'support@avapharmacy.co.ke',
   supportPhone: '+254 700 000 000',
   whatsappPhone: '+254 700 000 000',
+  storeLocations: [],
   supportAddress: 'Karen / The Hub, Karen, Nairobi, Kenya',
-  supportHours: 'Mon – Sun: 09am – 5pm',
+  supportHours: 'Mon, Sun: 09am, 5pm',
   postalAddress: '',
   healthSafetyCode: '',
   premisesRegistrationNumber: '',
@@ -97,6 +99,9 @@ export function normalizeSiteSettings(value: unknown): SiteSettings {
     supportEmail: normalizeString(payload.support_email ?? payload.supportEmail, DEFAULT_SITE_SETTINGS.supportEmail),
     supportPhone: normalizeString(payload.support_phone ?? payload.supportPhone, DEFAULT_SITE_SETTINGS.supportPhone),
     whatsappPhone: normalizeString(payload.whatsapp_phone ?? payload.whatsappPhone, DEFAULT_SITE_SETTINGS.whatsappPhone),
+    storeLocations: Array.isArray(payload.store_locations ?? payload.storeLocations)
+      ? ((payload.store_locations ?? payload.storeLocations) as unknown[]).filter((entry): entry is string => typeof entry === 'string' && Boolean(entry.trim())).map((entry) => entry.trim())
+      : [],
     supportAddress: normalizeString(payload.support_address ?? payload.supportAddress, DEFAULT_SITE_SETTINGS.supportAddress),
     supportHours: normalizeString(payload.support_hours ?? payload.supportHours, DEFAULT_SITE_SETTINGS.supportHours),
     postalAddress: normalizeString(payload.postal_address ?? payload.postalAddress, DEFAULT_SITE_SETTINGS.postalAddress),
@@ -133,6 +138,7 @@ function toApiPayload(settings: SiteSettingsUpdatePayload) {
     support_phone: settings.supportPhone.trim(),
     whatsapp_phone: settings.whatsappPhone.trim(),
     support_address: settings.supportAddress.trim(),
+    store_locations: settings.storeLocations.map((location) => location.trim()),
     support_hours: settings.supportHours.trim(),
     postal_address: settings.postalAddress.trim(),
     health_safety_code: settings.healthSafetyCode.trim(),

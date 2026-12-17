@@ -1,6 +1,10 @@
-import OrderManageModal from '../../components/OrderManageModal'
+import PrescriptionClarificationChat from '../../components/PrescriptionClarificationChat'
+import { buildClarificationThread } from '../../utils/prescriptionConversation'
+import { pharmacistNavigation } from '../../components/PharmacistNavigation'
+import MedicationInstructionsFields from '../../components/MedicationInstructionsFields'
+import '../../styles/components/MedicationInstructionsFields.css'
 import OrderStatusConfirmation from '../../components/OrderStatusConfirmation'
-import { addAdminOrderNote, recordDeliveryConfirmation, orderUpdateError, type DeliveryConfirmation } from '../../services/adminOrderService'
+import { recordDeliveryConfirmation, orderUpdateError, type DeliveryConfirmation } from '../../services/adminOrderService'
 import PrescriptionVerificationPanel, { type PrescriptionVerificationHandle } from '../../components/PrescriptionVerificationPanel'
 import { useWorkspaceView } from '../../hooks/useWorkspaceView'
 import { formatStatus, formatPaymentMethod } from '../../utils/formatStatus'
@@ -8,7 +12,7 @@ import Dialog from '../../components/Dialog/Dialog'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
-import { PrescriptionClarificationMessage, PrescriptionItem, PrescriptionRecord, PrescriptionStatus } from '../../data/prescriptions'
+import { PrescriptionItem, PrescriptionRecord, PrescriptionStatus } from '../../data/prescriptions'
 import { prescriptionService, type PharmacistCatalogVariant } from '../../services/prescriptionService'
 import { listAdminOrders, type AdminOrder, updateAdminOrder } from '../../services/adminOrderService'
 import ProfessionalPortalShell from '../../components/ProfessionalPortalShell/ProfessionalPortalShell'
@@ -106,18 +110,6 @@ function formatCurrency(value?: string | null) {
   return `KSh ${Number.isFinite(amount) ? amount.toLocaleString() : '0'}`
 }
 
-function formatThreadTime(value: string) {
-  if (!value) return ''
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return value
-  return date.toLocaleString('en-KE', {
-    day: 'numeric',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
-}
-
 function timestampValue(value?: string | null) {
   if (!value) return 0
   const timestamp = new Date(value).getTime()
@@ -135,36 +127,6 @@ function prescriptionSubmittedValue(rx: PrescriptionRecord) {
   return timestampValue(rx.submittedAt || rx.submitted)
 }
 
-function buildClarificationThread(rx: PrescriptionRecord): PrescriptionClarificationMessage[] {
-  const messages = [...rx.clarificationMessages]
-  const hasPharmacyMessage = messages.some((entry) => entry.senderRole === 'pharmacist' || entry.senderRole === 'admin' || entry.senderRole === 'system')
-  if (hasPharmacyMessage) return messages
-
-  const auditGuidance = rx.audit.find((entry) => entry.action.toLowerCase().includes('clarification requested'))
-  if (auditGuidance) {
-    const [, senderPart = '', messagePart = ''] = auditGuidance.action.match(/^Clarification requested by ([^:]+):?\s*(.*)$/i) || []
-    messages.unshift({
-      id: -1,
-      senderRole: 'pharmacist',
-      senderName: senderPart || rx.pharmacist,
-      senderDisplay: senderPart || rx.pharmacist || 'Pharmacist',
-      message: messagePart || auditGuidance.action,
-      createdAt: auditGuidance.time,
-    })
-  } else if (rx.clarificationMessage) {
-    messages.unshift({
-      id: -1,
-      senderRole: 'pharmacist',
-      senderName: rx.pharmacist,
-      senderDisplay: rx.pharmacist || 'Pharmacist',
-      message: rx.clarificationMessage,
-      createdAt: rx.submittedAt || rx.submitted,
-    })
-  }
-
-  return messages
-}
-
 function orderCustomerName(order: AdminOrder) {
   return `${order.shipping_first_name ?? ''} ${order.shipping_last_name ?? ''}`.trim()
     || order.customer_name
@@ -179,14 +141,6 @@ function orderCustomerPhone(order: AdminOrder) {
   return order.shipping_phone || order.customer_phone || 'Phone not provided'
 }
 
-function formatOrderItemsPreview(order: AdminOrder) {
-  const names = order.items.map((item) => item.product_name).filter(Boolean)
-  if (names.length === 0) return 'No item details available'
-  if (names.length === 1) return names[0]
-  if (names.length === 2) return `${names[0]}, ${names[1]}`
-  return `${names[0]}, ${names[1]} +${names.length - 2} more`
-}
-
 function orderPrescriptionReferences(order: AdminOrder) {
   return Array.from(new Set(order.items.map((item) => item.prescription_id).filter(Boolean) as string[]))
 }
@@ -196,17 +150,6 @@ function formatOrderPrescriptionReferences(order: AdminOrder) {
   if (references.length === 0) return ''
   if (references.length === 1) return references[0]
   return `${references[0]} +${references.length - 1} more`
-}
-
-function formatOrderLineItems(order: AdminOrder) {
-  if (order.items.length === 0) return 'No item details available'
-  return order.items
-    .slice(0, 3)
-    .map((item) => {
-      const unitText = Number(item.quantity) > 1 ? ` @ ${formatCurrency(item.unit_price)}` : ''
-      return `${item.quantity}x ${item.product_name} - ${formatCurrency(item.subtotal)}${unitText}`
-    })
-    .join(' · ')
 }
 
 function nextOrderStatus(order: AdminOrder) {
@@ -282,10 +225,15 @@ function PharmacistDashboardPage() {
   useEffect(() => { setApprovalError('') }, [activeRx?.id])
   const [showClarificationInput, setShowClarificationInput] = useState(false)
   const [clarificationNote, setClarificationNote] = useState('')
+  const [isClarifying, setIsClarifying] = useState(false)
   const [cartAddedMsg, setCartAddedMsg] = useState<string | null>(null)
   const [brokenDocImages, setBrokenDocImages] = useState<Record<string, boolean>>({})
   const [itemSelections, setItemSelections] = useState<Record<string, boolean>>({})
-  const [manualItems, setManualItems] = useState<Array<{ variant: PharmacistCatalogVariant; qty: number; dose?: string; frequency?: string; duration?: string }>>([])
+  const [rxDirections, setRxDirections] = useState<Record<string, Partial<PrescriptionItem>>>({})
+  useEffect(() => { setRxDirections({}) }, [activeRx?.id])
+  const [pharmacistInstructions, setPharmacistInstructions] = useState('')
+  useEffect(() => { setPharmacistInstructions('') }, [activeRx?.id])
+  const [manualItems, setManualItems] = useState<Array<{ variant: PharmacistCatalogVariant; qty: number; dose?: string; frequency?: string; duration?: string; administrationRoute?: string; instructions?: string; isRefill?: boolean; refillInterval?: number | null; refillUnit?: 'days' | 'months' }>>([])
   const [productSearch, setProductSearch] = useState('')
   const [variantSuggestions, setVariantSuggestions] = useState<PharmacistCatalogVariant[]>([])
   const [variantSearchLoading, setVariantSearchLoading] = useState(false)
@@ -297,8 +245,6 @@ function PharmacistDashboardPage() {
   const [orders, setOrders] = useState<AdminOrder[]>([])
   const [ordersLoading, setOrdersLoading] = useState(true)
   const [ordersError, setOrdersError] = useState('')
-  const [orderNote, setOrderNote] = useState('')
-  const [activeOrder, setActiveOrder] = useState<AdminOrder | null>(null)
   const [orderSaving, setOrderSaving] = useState(false)
   const [statusConfirm, setStatusConfirm] = useState<{ order: AdminOrder; nextStatus: string } | null>(null)
   const dropdownRef = useRef<HTMLDivElement>(null)
@@ -315,7 +261,7 @@ function PharmacistDashboardPage() {
     latestPrescriptionRef.current = latestId
     setPrescriptions(response.data)
     setPrescriptionsError('')
-    } catch (error: any) { setPrescriptionsError(error.response?.data?.error?.message || 'Unable to load prescriptions. Please refresh or contact your administrator.') }
+    } catch (error) { setPrescriptionsError((error as { response?: { data?: { error?: { message?: string } } } }).response?.data?.error?.message || 'Unable to load prescriptions. Please refresh or contact your administrator.') }
   }, [])
 
   const refreshOrders = useCallback(async (background = false) => {
@@ -370,13 +316,7 @@ function PharmacistDashboardPage() {
     return () => window.clearInterval(timer)
   }, [activeWorkspace, refreshOrders, refreshPrescriptions])
 
-  useEffect(() => {
-    if (!activeOrder) return undefined
-    const timer = window.setInterval(() => {
-      void refreshOrders(true)
-    }, 5000)
-    return () => window.clearInterval(timer)
-  }, [activeOrder?.id, refreshOrders])
+
 
   useEffect(() => { setCurrentPage(1) }, [searchTerm, selectedStatus])
   useEffect(() => { setOrderCurrentPage(1) }, [orderSearchTerm, selectedOrderStatus, selectedOrderPaymentStatus])
@@ -387,11 +327,7 @@ function PharmacistDashboardPage() {
     setActiveRx(updated ?? null)
   }, [prescriptions]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => {
-    if (!activeOrder) return
-    const updated = orders.find((order) => order.id === activeOrder.id)
-    setActiveOrder(updated ?? null)
-  }, [orders]) // eslint-disable-line react-hooks/exhaustive-deps
+
 
   useEffect(() => {
     if (!activeRx) { return }
@@ -425,7 +361,7 @@ function PharmacistDashboardPage() {
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
       if (activeWorkspace === 'prescriptions' && e.code === 'KeyA') { void handleApprove() }
       if (activeWorkspace === 'prescriptions' && e.code === 'KeyR') { setShowRejectInput((p) => !p) }
-      if (activeWorkspace === 'prescriptions' && e.code === 'KeyC') { setShowClarificationInput((p) => !p) }
+      if (activeWorkspace === 'prescriptions' && e.code === 'KeyC') { setShowClarificationInput(true); setShowRejectInput(false) }
       if (e.code === 'Escape') { setActiveRx(null) }
     }
     window.addEventListener('keydown', handleKey)
@@ -476,39 +412,44 @@ function PharmacistDashboardPage() {
     setShowCatalogPicker(false)
   }
 
-  const removeManualItem = (variantId: number) =>
-    setManualItems((prev) => prev.filter((m) => m.variant.id !== variantId))
+  const removeManualItem = (inventoryId: number | null | undefined) =>
+    setManualItems((prev) => prev.filter((m) => m.variant.selected_inventory_id !== inventoryId))
 
-  const updateManualQty = (variantId: number, qty: number) =>
+  const updateManualQty = (inventoryId: number | null | undefined, qty: number) =>
     setManualItems((prev) => prev.map((m) => {
-      if (m.variant.id !== variantId) return m
+      if (m.variant.selected_inventory_id !== inventoryId) return m
       const maxQty = Math.max(1, m.variant.available_quantity || 1)
       return { ...m, qty: Math.min(maxQty, Math.max(1, qty)) }
     }))
 
   const handleApprove = async () => {
     if (!activeRx || approvalBusyRef.current) return
-    const toAdd = activeRx.items.filter((item) => itemSelections[item.name] && item.variantId)
+    const toAdd = activeRx.items.filter((item) => itemSelections[item.name] && item.variantId).map(item => ({ ...item, ...rxDirections[item.backendId ?? item.name] }))
     const reviewItems = [
       ...toAdd.map((item) => ({
         name: item.name,
         product_id: item.productId ?? null,
         variant_id: item.variantId ?? null,
+        selected_inventory_id: item.selectedInventoryId ?? null,
         dose: item.dose,
         frequency: item.frequency,
+        administration_route: item.administrationRoute || '', instructions: item.instructions || '', is_refill: !!item.isRefill, refill_interval: item.refillInterval, refill_unit: item.refillUnit || 'days',
         duration: item.duration || '',
         quantity: item.qty,
       })),
-      ...manualItems.map(({ variant, qty, dose, frequency, duration }) => ({
+      ...manualItems.map(({ variant, qty, dose, frequency, duration, administrationRoute, instructions, isRefill, refillInterval, refillUnit }) => ({
         name: variant.display_name,
         product_id: variant.product_id,
         variant_id: variant.id,
+        selected_inventory_id: variant.selected_inventory_id,
         dose: dose || '',
         frequency: frequency || '',
+        administration_route: administrationRoute || '', instructions: instructions || '', is_refill: !!isRefill, refill_interval: refillInterval, refill_unit: refillUnit || 'days',
         duration: duration || '',
         quantity: qty,
       })),
     ]
+    if (reviewItems.some(item => item.is_refill && !item.refill_interval)) { setApprovalError('Enter a positive refill interval for each refill prescription.'); return }
     if (reviewItems.length === 0) {
       setCartAddedMsg('Select at least one catalog variant before approving this prescription.')
       window.setTimeout(() => setCartAddedMsg(null), 6000)
@@ -525,7 +466,7 @@ function PharmacistDashboardPage() {
         }
         const response = await prescriptionService.pharmacistReview(activeRx.backendId, {
           action: 'approve',
-          notes: `Approved by ${actor}`,
+          notes: pharmacistInstructions.trim() || `Approved by ${actor}`,
           items: reviewItems,
         })
         setPrescriptions(response.data)
@@ -534,6 +475,7 @@ function PharmacistDashboardPage() {
           name: item.name,
           productId: item.product_id,
           variantId: item.variant_id,
+          selectedInventoryId: item.selected_inventory_id,
           dose: item.dose || '-',
           frequency: item.frequency || '-',
           qty: item.quantity,
@@ -552,19 +494,24 @@ function PharmacistDashboardPage() {
   }
 
   const handleClarification = async (note: string) => {
-    if (!activeRx || approvalBusyRef.current) return
+    if (!activeRx || approvalBusyRef.current) throw new Error('Please wait for the current prescription update to finish.')
     const trimmed = note.trim()
-    if (activeRx.backendId) {
-      const response = await prescriptionService.pharmacistReview(activeRx.backendId, {
-        action: 'request_clarification',
-        notes: trimmed,
-      })
-      setPrescriptions(response.data)
-    } else {
-      await updateRx(activeRx.id, { status: 'Clarification', dispatchStatus: 'Not started', pharmacist: actor }, `Clarification requested by ${actor}${trimmed ? ': ' + trimmed : ''}`)
+    if (!trimmed) return
+    approvalBusyRef.current = true
+    setIsClarifying(true)
+    try {
+      if (activeRx.backendId) {
+        const response = await prescriptionService.pharmacistReview(activeRx.backendId, {
+          action: 'request_clarification', notes: trimmed,
+        })
+        setPrescriptions(response.data)
+      } else {
+        await updateRx(activeRx.id, { status: 'Clarification', dispatchStatus: 'Not started', pharmacist: actor, notes: trimmed, clarificationMessage: trimmed }, `Clarification requested by ${actor}: ${trimmed}`)
+      }
+    } finally {
+      approvalBusyRef.current = false
+      setIsClarifying(false)
     }
-    setShowClarificationInput(false)
-    setClarificationNote('')
   }
 
   const handleReject = async () => {
@@ -660,12 +607,6 @@ function PharmacistDashboardPage() {
   const pagedOrderRecords = filteredOrderRecords.slice((orderCurrentPage - 1) * ORDER_PAGE_SIZE, orderCurrentPage * ORDER_PAGE_SIZE)
   const orderFollowUpCount = orders.length + approvedPrescriptionsAwaitingCheckout.length
 
-  const openOrderModal = (order: AdminOrder) => {
-    setActiveOrder(order)
-    setOrderNote('')
-    setOrdersError('')
-  }
-
   const promptOrderStatusUpdate = (order: AdminOrder, nextStatus: string) => {
     setOrdersError('')
     setStatusConfirm({ order, nextStatus })
@@ -673,21 +614,6 @@ function PharmacistDashboardPage() {
 
   const syncOrder = (updated: AdminOrder) => {
     setOrders((prev) => prev.map((order) => (order.id === updated.id ? updated : order)))
-    setActiveOrder((prev) => (prev?.id === updated.id ? updated : prev))
-  }
-
-  const saveOrderNote = async () => {
-    if (!activeOrder || !orderNote.trim() || orderSaving) return
-    setOrderSaving(true)
-    setOrdersError('')
-    try {
-      syncOrder(await addAdminOrderNote(activeOrder.id, orderNote.trim()))
-      setOrderNote('')
-    } catch (error) {
-      setOrdersError(orderUpdateError(error))
-    } finally {
-      setOrderSaving(false)
-    }
   }
 
   const confirmOrderStatusUpdate = async (delivery?: DeliveryConfirmation) => {
@@ -706,34 +632,7 @@ function PharmacistDashboardPage() {
     }
   }
 
-  const navigationItems = [
-    {
-      id: 'prescriptions',
-      label: 'All Prescriptions',
-      badge: prescriptions.length,
-      icon: (
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-          <polyline points="14 2 14 8 20 8" />
-          <line x1="8" y1="13" x2="16" y2="13" />
-          <line x1="8" y1="17" x2="14" y2="17" />
-        </svg>
-      ),
-    },
-    {
-      id: 'orders',
-      label: 'Order Follow-up',
-      badge: orderFollowUpCount,
-      icon: (
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-          <polyline points="14 2 14 8 20 8" />
-          <line x1="8" y1="13" x2="16" y2="13" />
-          <line x1="8" y1="17" x2="14" y2="17" />
-        </svg>
-      ),
-    },
-  ] as const
+  const navigationItems = pharmacistNavigation({ prescriptionCount: prescriptions.length, orderCount: orderFollowUpCount })
 
   return (
     <ProfessionalPortalShell
@@ -741,6 +640,7 @@ function PharmacistDashboardPage() {
       activeItemId={activeWorkspace}
       navItems={navigationItems}
       onNavChange={(itemId) => {
+        if (itemId === 'licences') { navigate('/pharmacist/credentials'); return }
         const nextView = itemId as WorkspaceView
         setActiveWorkspace(nextView)
         if (nextView === 'prescriptions') {
@@ -757,17 +657,6 @@ function PharmacistDashboardPage() {
         navigate('/login', { replace: true })
       }}
       roleLabel="Pharmacist"
-      sidebarHeaderContent={(
-        <div className="portal-shell__meta-card">
-          <span className="portal-shell__meta-label">Workspace</span>
-          <p className="portal-shell__meta-value">{activeWorkspace === 'prescriptions' ? 'Prescription operations' : 'Order follow-up'}</p>
-          <p className="portal-shell__meta-value">
-            {activeWorkspace === 'prescriptions'
-              ? `${stats.pending} awaiting action`
-              : `${orders.length} orders${approvedPrescriptionsAwaitingCheckout.length ? ` · ${approvedPrescriptionsAwaitingCheckout.length} awaiting checkout` : ''}`}
-          </p>
-        </div>
-      )}
       userMeta={activeWorkspace === 'prescriptions' ? 'Prescription Operations' : 'Order Follow-up'}
       userName={user?.name || 'Pharmacist'}
     >
@@ -781,6 +670,11 @@ function PharmacistDashboardPage() {
               <h1>All Prescriptions</h1>
               <p className="px-subtitle cm-title-sub">Review every prescription from one table, then open the decision modal only when action is needed.</p>
             </div>
+          </div>
+
+          <div className="pharm-workspace-notice" role="status">
+            <div><span>Workspace</span><strong>Prescription operations</strong></div>
+            <p>{stats.pending} awaiting action</p>
           </div>
 
           <div className="cm-kpi-grid">
@@ -938,6 +832,11 @@ function PharmacistDashboardPage() {
               <h1>Order Follow-up</h1>
               <p className="px-subtitle">Display every order by latest creation time, plus approved prescriptions waiting for customer checkout.</p>
             </div>
+          </div>
+
+          <div className="pharm-workspace-notice" role="status">
+            <div><span>Workspace</span><strong>Order follow-up</strong></div>
+            <p>{orders.length} orders{approvedPrescriptionsAwaitingCheckout.length > 0 && ` · ${approvedPrescriptionsAwaitingCheckout.length} awaiting checkout`}</p>
           </div>
 
           <div className="cm-kpi-grid">
@@ -1153,7 +1052,6 @@ function PharmacistDashboardPage() {
                                 <span className="pharm-cell-muted">
                                   {order.items.length} item{order.items.length === 1 ? '' : 's'}
                                 </span>
-                                <span className="pharm-order-items-preview">{formatOrderItemsPreview(order)}</span>
                               </div>
                             </td>
                             <td>
@@ -1164,10 +1062,22 @@ function PharmacistDashboardPage() {
                               </div>
                             </td>
                             <td>
-                              <div className="pharm-cell-stack pharm-cell-stack--items">
-                                <span>{formatOrderLineItems(order)}</span>
-                                {order.items.length > 3 && <span className="pharm-cell-muted">+{order.items.length - 3} more line{order.items.length - 3 === 1 ? '' : 's'}</span>}
-                              </div>
+                              {order.items.length > 0 ? (
+                                <ul className="pharm-order-items-list" role="list" aria-label={`Items in order ${order.order_number}`}>
+                                  {order.items.map((item) => (
+                                    <li key={item.id}>
+                                      <span className="pharm-order-items-list__quantity" aria-label={`Quantity: ${item.quantity}`}>{item.quantity}×</span>
+                                      <div>
+                                        <span className="pharm-order-items-list__name">{item.product_name || 'Unnamed product'}</span>
+                                        <span className="pharm-order-items-list__price">
+                                          {formatCurrency(item.subtotal)}
+                                          {Number(item.quantity) > 1 && ` · ${formatCurrency(item.unit_price)} each`}
+                                        </span>
+                                      </div>
+                                    </li>
+                                  ))}
+                                </ul>
+                              ) : <span className="pharm-cell-muted">No item details available</span>}
                             </td>
                             <td><strong className="pharm-table__primary">{formatCurrency(order.total)}</strong></td>
                             <td><span className={`admin-status status--${order.status}`}>{ORDER_STATUS_LABELS[order.status] ?? order.status}</span></td>
@@ -1185,8 +1095,7 @@ function PharmacistDashboardPage() {
                             </td>
                             <td>
                               <div className="cm-row-actions pharm-row-actions">
-                                <button className="cm-row-btn cm-row-btn--edit" type="button" onClick={() => openOrderModal(order)}>Manage</button>
-                                <Link className="cm-row-btn cm-row-btn--edit" to={`/pharmacist/orders/${order.id}`}>View</Link>
+                                <Link className="cm-row-btn cm-row-btn--edit" to={`/pharmacist/orders/${order.id}`}>View &amp; manage</Link>
                                 {upcomingStatus && (
                                   <button
                                     className="cm-row-btn cm-row-btn--primary pharm-row-btn--next"
@@ -1226,7 +1135,7 @@ function PharmacistDashboardPage() {
       {/* Modal */}
       {activeRx && (
         <div className="modal-overlay" onClick={() => { if (!approvalBusyRef.current) setActiveRx(null) }}>
-          <Dialog busy={isApproving} aria-label={`Prescription ${activeRx.id}`} onClose={() => { if (!approvalBusyRef.current) setActiveRx(null) }} className="px-modal" onClick={(e) => e.stopPropagation()}>
+          <Dialog busy={isApproving || isClarifying} aria-label={`Prescription ${activeRx.id}`} onClose={() => { if (!approvalBusyRef.current) setActiveRx(null) }} className="px-modal" onClick={(e) => e.stopPropagation()}>
 
             {/* Modal header */}
             <div className="px-modal__header">
@@ -1305,25 +1214,29 @@ function PharmacistDashboardPage() {
                         {Object.values(itemSelections).filter(Boolean).length} / {activeRx.items.length} selected
                       </span>
                     </div>
+                    <label className="medication-directions">Pharmacist notes for the patient<textarea placeholder="Additional advice visible to the patient" value={pharmacistInstructions} onChange={event => setPharmacistInstructions(event.target.value)} /></label>
                     <p className="px-item-picker-hint">Only catalog-matched variants can be approved. For handwritten or unmatched lines, select the exact variant below.</p>
                     <div className="px-items-list">
                       {activeRx.items.map((item) => {
                         const hasCatalogVariant = Boolean(item.variantId)
+                        const medicationSummary = [item.dose, item.frequency, item.duration].filter(value => value && value.trim() !== '-').join(' · ')
                         return (
-                        <label key={item.name} className={`px-item px-item--selectable${!itemSelections[item.name] ? ' px-item--oos' : ''}${!hasCatalogVariant ? ' px-item--unmatched' : ''}`}>
+                        <div key={item.name} className={`px-item px-item--selectable${!itemSelections[item.name] ? ' px-item--oos' : ''}${!hasCatalogVariant ? ' px-item--unmatched' : ''}`}>
                           <input
                             type="checkbox"
                             className="px-item__check"
+                            aria-label={`Include ${item.name} in this prescription`}
                             checked={itemSelections[item.name] ?? true}
                             disabled={!hasCatalogVariant}
                             onChange={(e) => setItemSelections((prev) => ({ ...prev, [item.name]: e.target.checked }))}
                           />
                           <div className="px-item__info">
                             <p className="px-item__name">{item.name}</p>
-                            <p className="px-item__meta">{[item.dose, item.frequency, item.duration].filter(Boolean).join(' · ')}</p>
+                            {medicationSummary && <p className="px-item__meta">{medicationSummary}</p>}
+                            <MedicationInstructionsFields value={{ ...item, ...rxDirections[item.backendId ?? item.name] }} onChange={patch => setRxDirections(current => ({ ...current, [item.backendId ?? item.name]: { ...current[item.backendId ?? item.name], ...patch } }))} />
                             {hasCatalogVariant ? (
                               <p className="px-item__variant">
-                                Patient requested catalog item · {item.variantName || 'Selected variant'}{item.variantSku ? ` · SKU ${item.variantSku}` : ''}
+                                Branch: {item.selectedBranch || 'Location not selected'} · Patient requested catalog item · {item.variantName && item.variantName !== item.name ? `${item.variantName} · ` : ''}{item.variantSku ? `SKU ${item.variantSku}` : 'Selected variant'}
                               </p>
                             ) : (
                               <p className="px-item__variant px-item__variant--unmatched">
@@ -1335,7 +1248,7 @@ function PharmacistDashboardPage() {
                             <span className="px-item__qty">Qty {item.qty}</span>
                             {!itemSelections[item.name] && <span className="px-item__oos-tag">Not selected</span>}
                           </div>
-                        </label>
+                        </div>
                         )
                       })}
                     </div>
@@ -1405,14 +1318,14 @@ function PharmacistDashboardPage() {
                             )}
                             {!variantSearchLoading && variantSuggestions.map((variant) => (
                               <button
-                                key={variant.id}
+                                key={`${variant.id}:${variant.selected_inventory_id || ''}`}
                                 className="px-med-dropdown__item"
                                 type="button"
                                 disabled={!variant.can_select}
                                 onMouseDown={() => { if (variant.can_select) addManualItem(variant) }}
                               >
                                 <span>
-                                  <span className="px-med-dropdown__name">{variant.display_name}</span>
+                                  <span className="px-med-dropdown__name">{variant.display_name} · Branch: {variant.branch_names?.join(', ') || 'No branch stock'}</span>
                                   <span className="px-med-dropdown__meta">
                                     {variant.brand_name || 'Ava Pharmacy'} · SKU {variant.sku || 'N/A'} · KSh {Number(variant.price || 0).toLocaleString()}
                                     {variant.requires_prescription ? ' · Prescription' : ' · Non-prescription'}
@@ -1437,37 +1350,41 @@ function PharmacistDashboardPage() {
                   {manualItems.length > 0 && (
                     <div className="px-manual-items">
                       <p className="px-selected-variants-title">Selected catalog variants</p>
-                      {manualItems.map(({ variant, qty, dose, frequency, duration }) => (
-                        <div key={variant.id} className="px-manual-item">
+                      {manualItems.map(({ variant, qty, dose, frequency, duration, ...directions }) => (
+                        <div key={`${variant.id}:${variant.selected_inventory_id || ''}`} className="px-item px-item--selectable px-manual-item">
+                          <span className="px-manual-item__selected" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="m3 8 3 3 7-7" /></svg></span>
                           <div className="px-item__info">
-                            <p className="px-item__name">{variant.display_name}</p>
+                            <div className="px-manual-item__header">
+                              <p className="px-item__name">{variant.product_name || variant.display_name}</p>
+                              <div className="px-manual-item__controls">
+                                <label className="px-manual-item__quantity">Qty
+                                  <input aria-label="Dispensing quantity"
+                                    type="number"
+                                    className="px-manual-item__qty"
+                                    value={qty}
+                                    min={1}
+                                    max={variant.available_quantity || undefined}
+                                    onChange={(e) => updateManualQty(variant.selected_inventory_id, parseInt(e.target.value) || 1)}
+                                  />
+                                </label>
+                                <button className="px-manual-item__remove" type="button" onClick={() => removeManualItem(variant.selected_inventory_id)} aria-label={`Remove ${variant.product_name || variant.display_name}`}>×</button>
+                              </div>
+                            </div>
                             <p className="px-item__meta">{variant.brand_name || 'Ava Pharmacy'} · KSh {Number(variant.price || 0).toLocaleString()}</p>
-                            <p className="px-item__variant">
-                              {variant.variant_name || 'Selected variant'}{variant.sku ? ` · SKU ${variant.sku}` : ''}
-                            </p>
-                            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
+                            <MedicationInstructionsFields value={directions} onChange={patch => setManualItems(current => current.map(entry => entry.variant.selected_inventory_id === variant.selected_inventory_id ? { ...entry, ...patch } : entry))} />
+                            <div className="px-manual-item__dosing">
                               {(['dose', 'frequency', 'duration'] as const).map((field) => (
-                                <label key={field} style={{ fontSize: 12 }}>
+                                <label key={field}>
                                   {field[0].toUpperCase() + field.slice(1)}
                                   <input aria-label={`${variant.sku} ${field}`} value={{ dose, frequency, duration }[field] || ''}
                                     onChange={(event) => setManualItems((current) => current.map((entry) =>
-                                      entry.variant.id === variant.id ? { ...entry, [field]: event.target.value } : entry))}
-                                    style={{ display: 'block', maxWidth: 150 }} />
+                                      entry.variant.selected_inventory_id === variant.selected_inventory_id ? { ...entry, [field]: event.target.value } : entry))} />
                                 </label>
                               ))}
                             </div>
-                          </div>
-                          <div className="px-manual-item__controls">
-                            <label className="px-manual-item__qty-label">Qty</label>
-                            <input aria-label="Dispensing quantity"
-                              type="number"
-                              className="px-manual-item__qty"
-                              value={qty}
-                              min={1}
-                              max={variant.available_quantity || undefined}
-                              onChange={(e) => updateManualQty(variant.id, parseInt(e.target.value) || 1)}
-                            />
-                            <button className="px-manual-item__remove" type="button" onClick={() => removeManualItem(variant.id)} aria-label="Remove">×</button>
+                            <p className="px-item__variant">
+                              Branch: {variant.branch_names?.join(', ') || 'No branch stock'} · {variant.variant_name && variant.variant_name !== variant.product_name ? `${variant.variant_name} · ` : ''}{variant.sku ? `SKU ${variant.sku}` : 'Selected variant'}
+                            </p>
                           </div>
                         </div>
                       ))}
@@ -1483,27 +1400,8 @@ function PharmacistDashboardPage() {
                   </div>
                 )}
 
-                {buildClarificationThread(activeRx).length > 0 && (
-                  <div className="px-modal__section pharm-thread-section">
-                    <div className="pharm-thread-section__head">
-                      <p className="px-section-label">Clarification messages</p>
-                      <span>{buildClarificationThread(activeRx).length} message{buildClarificationThread(activeRx).length === 1 ? '' : 's'}</span>
-                    </div>
-                    <div className="pharm-thread">
-                      {buildClarificationThread(activeRx).map((entry) => (
-                        <article
-                          key={`${activeRx.id}-${entry.id}-${entry.createdAt}`}
-                          className={`pharm-thread__message ${entry.senderRole === 'patient' ? 'pharm-thread__message--patient' : 'pharm-thread__message--staff'}`}
-                        >
-                          <div className="pharm-thread__meta">
-                            <strong>{entry.senderRole === 'patient' ? 'Customer' : (entry.senderDisplay || entry.senderName || 'Pharmacy team')}</strong>
-                            <span>{formatThreadTime(entry.createdAt)}</span>
-                          </div>
-                          <p>{entry.message}</p>
-                        </article>
-                      ))}
-                    </div>
-                  </div>
+                {activeWorkspace === 'orders' && buildClarificationThread(activeRx).length > 0 && (
+                  <PrescriptionClarificationChat currentUser={user} key={activeRx.id} prescription={activeRx} viewer="staff" value="" onChange={() => {}} onSend={async () => {}} readOnly />
                 )}
 
               </div>
@@ -1515,15 +1413,15 @@ function PharmacistDashboardPage() {
                   <div className="px-workflow-section">
                     <p className="px-section-label">Decision</p>
                     <div className="pharm-action-bar">
-                      <button className={`px-decision-btn px-decision-btn--approve ${activeRx.status === 'Approved' ? 'px-decision-btn--active' : ''}`} type="button" disabled={isApproving} onClick={handleApprove}>
+                      <button className={`px-decision-btn px-decision-btn--approve ${activeRx.status === 'Approved' ? 'px-decision-btn--active' : ''}`} type="button" disabled={isApproving || isClarifying} onClick={handleApprove}>
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="20 6 9 17 4 12"/></svg>
                         <span>{isApproving ? 'Approving…' : 'Approve'}</span>
                       </button>
-                      <button className={`px-decision-btn px-decision-btn--clarify ${activeRx.status === 'Clarification' ? 'px-decision-btn--active' : ''}`} type="button" onClick={() => setShowClarificationInput((current) => !current)}>
+                      <button className={`px-decision-btn px-decision-btn--clarify ${activeRx.status === 'Clarification' ? 'px-decision-btn--active' : ''}`} type="button" disabled={isApproving || isClarifying} aria-expanded={showClarificationInput || activeRx.status === 'Clarification' || buildClarificationThread(activeRx).length > 0} onClick={() => { setShowClarificationInput(true); setShowRejectInput(false) }}>
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
                         <span>Clarify</span>
                       </button>
-                      <button className={`px-decision-btn px-decision-btn--reject ${activeRx.status === 'Rejected' ? 'px-decision-btn--active' : ''}`} type="button" onClick={() => setShowRejectInput((current) => !current)}>
+                      <button className={`px-decision-btn px-decision-btn--reject ${activeRx.status === 'Rejected' ? 'px-decision-btn--active' : ''}`} type="button" disabled={isApproving || isClarifying} onClick={() => setShowRejectInput((current) => !current)}>
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                         <span>Reject</span>
                       </button>
@@ -1546,14 +1444,16 @@ function PharmacistDashboardPage() {
                       </div>
                     )}
 
-                    {showClarificationInput && (
-                      <div className="px-clarification-box">
-                        <textarea aria-label="Enter the clarification message for the patient" className="px-clarification-textarea" placeholder="Enter the clarification message for the patient…" value={clarificationNote} onChange={(event) => setClarificationNote(event.target.value)} rows={3} autoFocus />
-                        <div className="px-clarification-actions">
-                          <button className="btn btn--outline btn--sm" type="button" onClick={() => { setShowClarificationInput(false); setClarificationNote('') }}>Cancel</button>
-                          <button className="btn btn--sm px-decision-btn--clarify-confirm" type="button" onClick={() => handleClarification(clarificationNote)} disabled={!clarificationNote.trim()}>Send clarification</button>
-                        </div>
-                      </div>
+                    {(showClarificationInput || activeRx.status === 'Clarification' || buildClarificationThread(activeRx).length > 0) && (
+                      <PrescriptionClarificationChat currentUser={user}
+                        key={activeRx.id}
+                        prescription={activeRx}
+                        viewer="staff"
+                        value={clarificationNote}
+                        onChange={setClarificationNote}
+                        onSend={handleClarification}
+                        focusComposer={showClarificationInput}
+                      />
                     )}
                   </div>
                 </div>
@@ -1569,7 +1469,7 @@ function PharmacistDashboardPage() {
         </div>
       )}
 
-      {activeOrder && <OrderManageModal order={activeOrder} busy={orderSaving} error={ordersError} orderNote={orderNote} setOrderNote={setOrderNote} onClose={() => setActiveOrder(null)} onNextStatus={status => promptOrderStatusUpdate(activeOrder, status)} onSaveNote={() => void saveOrderNote()} />}
+
       {statusConfirm && <OrderStatusConfirmation orderNumber={statusConfirm.order.order_number} status={formatStatus(statusConfirm.nextStatus)} busy={orderSaving} error={ordersError} onClose={() => setStatusConfirm(null)} onConfirm={delivery => void confirmOrderStatusUpdate(delivery)} />}
 
       </div>

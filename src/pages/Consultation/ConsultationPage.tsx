@@ -82,7 +82,7 @@ function ConsultationPage() {
 
             <div className="chat-messages">
               {messages.map((msg) => (
-                <div key={msg.id} className={`message message--${msg.sender}`}>
+                <div key={msg.id} data-chat-side={msg.sender === 'user' ? 'outgoing' : 'incoming'} className={`message message--${msg.sender}`}>
                   <div className="message__content">
                     <p>{msg.text}</p>
                     <span className="message__time">{msg.time}</span>

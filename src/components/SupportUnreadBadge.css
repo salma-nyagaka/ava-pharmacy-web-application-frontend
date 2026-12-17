@@ -1,0 +1,11 @@
+.support-unread-announcement { display:inline-flex; flex-shrink:0; margin-left:auto; }
+.support-unread-badge { display:inline-flex; align-items:center; gap:4px; min-width:24px; justify-content:center; padding:3px 6px; border-radius:20px; background:#ec1250; color:#fff; font-size:11px; font-weight:700; line-height:1.3; }
+.support-unread-badge svg { width:12px; height:12px; flex-shrink:0; }
+.support-unread-sr { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+.admin-layout__link:has(.support-unread-announcement) { position:relative; }
+.admin-layout__link .support-unread-badge { background:#2563eb; }
+.admin-layout--sidebar-collapsed .support-unread-announcement { position:absolute; right:1px; top:0; }
+.admin-layout--sidebar-collapsed .support-unread-badge { min-width:18px; padding:2px 4px; font-size:9px; }
+.admin-layout--sidebar-collapsed .support-unread-badge svg { display:none; }
+
+.support-unread-badge.support-unread-badge--empty { background:#e2e8f0; color:#64748b; }

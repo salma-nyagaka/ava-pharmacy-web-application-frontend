@@ -1,0 +1,14 @@
+.modal.create-lab-test-dialog { width:min(680px,calc(100vw - 2rem)); max-width:680px; max-height:90dvh; overflow-y:auto; border-radius:14px; }
+.create-lab-test-dialog .modal__header { padding:1rem 1.25rem; }
+.create-lab-test-dialog .modal__header h2 { font-size:1.15rem; margin:0; line-height:1.4; }
+.create-lab-test-dialog .modal__content { padding:1.25rem; }
+.create-lab-test-dialog .lp-subtitle { margin:0 0 1rem; font-size:.8rem; line-height:1.6; color:#64748b; }
+.create-lab-test-dialog .lp-test-form { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1rem; border:0; margin:0; padding:0; min-width:0; }
+.create-lab-test-dialog .form-group { min-width:0; margin:0; }
+.create-lab-test-dialog .form-group:first-child, .create-lab-test-dialog .form-group:last-child { grid-column:1 / -1; }
+.create-lab-test-dialog .form-group label { display:block; font-size:.8rem; margin:0 0 .4rem; color:#475569; font-weight:600; }
+.create-lab-test-dialog .form-group :is(input,select,textarea) { box-sizing:border-box; width:100%; min-height:42px; padding:.6rem .75rem; border:1px solid #cbd5e1; border-radius:8px; background:#fff; font:inherit; font-size:.85rem; }
+.create-lab-test-dialog textarea { height:76px; resize:vertical; }
+.create-lab-test-dialog .modal__actions { display:flex; justify-content:flex-end; gap:.75rem; margin-top:1rem; padding-top:1rem; border-top:1px solid #e2e8f0; }
+.create-lab-test-dialog .modal__actions .btn { min-height:40px; padding:.6rem .9rem; font-size:.8rem; box-shadow:none; }
+@media(max-width:480px) { .create-lab-test-dialog .lp-test-form { grid-template-columns:1fr; } }

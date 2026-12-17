@@ -1,3 +1,4 @@
+import SupportUnreadBadge from '../../components/SupportUnreadBadge'
 import { Link, Outlet, useLocation } from 'react-router-dom'
 import ImageWithFallback from '../../components/ImageWithFallback/ImageWithFallback'
 import { useAuth } from '../../context/AuthContext'
@@ -5,7 +6,6 @@ import avatarJohn from '../../assets/images/avatars/avatar-john.svg'
 import '../../styles/pages/AccountLayout.css'
 
 const NAV_ITEMS = [
-  { icon: <span aria-hidden="true">◉</span>, title: 'Notifications', link: '/account/notifications', color: '#167a80' },
   { icon: <span aria-hidden="true">?</span>, title: 'Support requests', link: '/account/support', color: '#167a80' },
   {
     icon: (
@@ -136,6 +136,7 @@ function AccountLayout() {
                       {item.icon}
                     </span>
                     <span className="acl-nav__title">{item.title}</span>
+                    {item.link === '/account/support' && <SupportUnreadBadge/>}
                     {active && <span className="acl-nav__active-dot" style={{ background: item.color }} />}
                   </Link>
                 )

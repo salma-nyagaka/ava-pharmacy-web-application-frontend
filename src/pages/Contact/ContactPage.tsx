@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
 import { supportService } from '../../services/supportService'
-import SupportShortcuts from '../../components/SupportShortcuts/SupportShortcuts'
 import { useSiteSettings } from '../../context/SiteSettingsContext'
 import '../../styles/pages/ContactPage.css'
 
@@ -20,7 +19,7 @@ function ContactPage() {
 
             {/* Left - info */}
             <div className="contact__info">
-              <h1 className="contact__info-title">We Ensure You Will Always Get The Best Result</h1>
+              <h1 className="contact__info-title">Contact us</h1>
               <p className="contact__info-sub">Have a question? We're here to help.</p>
 
               <div className="contact__details">
@@ -32,8 +31,10 @@ function ContactPage() {
                     </svg>
                   </span>
                   <div>
-                    <strong>Store Location</strong>
-                    <span>{settings.supportAddress}</span>
+                    <strong>Store Locations</strong>
+                    {(settings.storeLocations.length ? settings.storeLocations : [settings.supportAddress]).map((location, index) => (
+                      <span key={`${index}-${location}`}>{location}</span>
+                    ))}
                   </div>
                 </div>
 
@@ -79,7 +80,7 @@ function ContactPage() {
 
             {/* Right - form */}
             <div className="contact__form-card">
-              <h2 className="contact__form-title">Contact Us</h2>
+              <h2 className="contact__form-title">Send a message</h2>
               <p>Use a secure support ticket to receive replies and track resolution.</p>
               {isLoggedIn ? <form className="contact__form" onSubmit={event=>{event.preventDefault();setBusy(true);setError('');void supportService.create({subject:message.trim(),channel:'other'}).then(ticket=>navigate(`/account/support?ticket=${ticket.backendId}`)).catch(()=>setError('Your ticket could not be created. Please try again.')).finally(()=>setBusy(false))}}>
                 <label>Support message<textarea rows={5} required maxLength={500} value={message} onChange={event=>setMessage(event.target.value)} /></label>
@@ -93,7 +94,6 @@ function ContactPage() {
         </div>
       </section>
 
-      <SupportShortcuts />
     </div>
   )
 }

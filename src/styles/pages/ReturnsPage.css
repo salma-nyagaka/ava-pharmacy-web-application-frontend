@@ -47,3 +47,7 @@
 @media (max-width: 850px) { .returns-layout { grid-template-columns: minmax(0, 1fr); } .returns-sidebar { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 560px) { .returns-card { padding: 16px; } .returns-sidebar { grid-template-columns: minmax(0, 1fr); } .returns-form__footer { align-items: stretch; flex-direction: column; gap: 10px; } .returns-form__footer > span { max-width: none; } }
 .returns-no-orders { margin: 0; padding: 10px 12px; background: #f8fafc; border-radius: 8px; color: #64748b; font-size: .75rem; line-height: 1.6; }
+
+.returns-field input[type="file"] { box-sizing: border-box; width: 100%; padding: 12px; border: 1px dashed #cbd5e1; border-radius: 8px; background: #f8fafc; color: #475569; font: inherit; font-size: .8rem; }
+.returns-field input[type="file"]::file-selector-button { margin-right: 12px; padding: 8px 12px; border: 1px solid #fbcfe8; border-radius: 6px; background: #fff1f2; color: #be123c; font: inherit; cursor: pointer; }
+.returns-field input[type="file"]:focus-visible { outline: 2px solid #ec1250; outline-offset: 2px; }

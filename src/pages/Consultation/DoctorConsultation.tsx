@@ -1,3 +1,4 @@
+import { isOwnChatMessage } from '../../utils/chatMessageOwnership'
 import ClinicalNotes from '../../components/ClinicalNotes'
 import { preferredScrollBehavior } from '../../utils/motion'
 import { formatStatus } from '../../utils/formatStatus'
@@ -462,7 +463,7 @@ function DoctorConsultation() {
     setPaymentIntent(null)
     setShowManualPaymentCheck(false)
     setPaymentStatus('review')
-    setPaymentNotice('Choose STK Push or Paybill. The consultation will only start after payment is successful.')
+    setPaymentNotice('Choose M-Pesa prompt or Paybill. The consultation will only start after payment is successful.')
     window.requestAnimationFrame(() => {
       document.getElementById('dc-payment-step')?.scrollIntoView({ behavior: preferredScrollBehavior(), block: 'center' })
     })
@@ -476,7 +477,7 @@ function DoctorConsultation() {
     if (mpesaFlow === 'stk') {
       const normalized = mpesaPhone.trim().replace(/\s+/g, '')
       if (!/^(\+?254|0)?7\d{8}$/.test(normalized)) {
-        setSubmitError('Enter a valid M-Pesa number before sending STK Push.')
+        setSubmitError('Enter a valid M-Pesa number before sending M-Pesa prompt.')
         return
       }
     }
@@ -485,7 +486,7 @@ function DoctorConsultation() {
     setSubmitError('')
     setShowManualPaymentCheck(false)
     setPaymentStatus('processing')
-    setPaymentNotice(mpesaFlow === 'stk' ? 'Sending STK Push request...' : 'Creating Paybill payment reference...')
+    setPaymentNotice(mpesaFlow === 'stk' ? 'Sending M-Pesa prompt request...' : 'Creating Paybill payment reference...')
     try {
       const intent = await createConsultationPaymentIntent({
         provider: mpesaFlow === 'stk' ? 'mpesa' : 'paybill',
@@ -505,7 +506,7 @@ function DoctorConsultation() {
       setPaymentStatus('waiting')
       setPaymentNotice(
         mpesaFlow === 'stk'
-          ? `STK Push sent to ${intent.phoneNumber || mpesaPhone}. Waiting for M-Pesa confirmation...`
+          ? `M-Pesa prompt sent to ${intent.phoneNumber || mpesaPhone}. Waiting for M-Pesa confirmation...`
           : 'Use the Paybill details shown. We will confirm the payment automatically once Safaricom sends the payment update.',
       )
     } catch (error) {
@@ -998,11 +999,11 @@ function DoctorConsultation() {
               </svg>
             </div>
             <div>
-              <h3>Book lab tests</h3>
-              <p>Choose tests, schedule sample collection, and track results from your account.</p>
+              <h3>Lab requests & results</h3>
+              <p>Your doctor or paediatrician orders tests during your consultation. Track requests and results in your account.</p>
             </div>
-            <Link to="/lab-tests" className="btn btn--primary btn--sm ac-cta-card__btn">
-              Browse tests
+            <Link to="/account/lab-tests" className="btn btn--primary btn--sm ac-cta-card__btn">
+              View requests
             </Link>
           </div>
 
@@ -1161,7 +1162,7 @@ function DoctorConsultation() {
 
               <div className="dc-chat__messages">
                 {currentConsultation.messages.length === 0 && (
-                  <div className="dc-msg dc-msg--doctor">
+                  <div className="dc-msg dc-msg--doctor" data-chat-side="incoming">
                     <div className="dc-msg__avatar">{getInitials(clinicianName)}</div>
                     <div className="dc-msg__bubble">
                       <p>Your consultation has started. You can send your first message now.</p>
@@ -1183,9 +1184,9 @@ function DoctorConsultation() {
                       <Link className="btn btn--outline btn--sm" to={dispensing?.backendId ? `/prescriptions?prescription=${dispensing.backendId}` : '/prescriptions'}>View prescription</Link>
                     </div>
                   }
-                  const isPatient = message.sender === user?.id
+                  const isPatient = isOwnChatMessage(message.sender, user?.id)
                   return (
-                    <div key={message.id} className={`dc-msg dc-msg--${isPatient ? 'patient' : 'doctor'}`}>
+                    <div key={message.id} data-chat-side={isPatient ? 'outgoing' : 'incoming'} className={`dc-msg dc-msg--${isPatient ? 'patient' : 'doctor'}`}>
                       {!isPatient && (
                         <div className="dc-msg__avatar">{getInitials(clinicianName)}</div>
                       )}
@@ -1516,11 +1517,11 @@ function DoctorConsultation() {
                       setPaymentStatus('review')
                       setPaymentIntent(null)
                       setShowManualPaymentCheck(false)
-                      setPaymentNotice('Send an STK Push and complete payment on your phone.')
+                      setPaymentNotice('Send an M-Pesa prompt and complete payment on your phone.')
                     }}
                     disabled={isSubmitting}
                   >
-                    <span>STK Push</span>
+                    <span>M-Pesa prompt</span>
                     <small>Prompt sent to your phone</small>
                   </button>
                   <button
@@ -1600,7 +1601,7 @@ function DoctorConsultation() {
                       onClick={() => { void handleInitiateConsultationPayment() }}
                       disabled={isSubmitting}
                     >
-                      {mpesaFlow === 'stk' ? `Send STK Push for KSh ${paymentPlaceholderAmount.toLocaleString()}` : 'Create Paybill payment reference'}
+                      {mpesaFlow === 'stk' ? `Send M-Pesa prompt for KSh ${paymentPlaceholderAmount.toLocaleString()}` : 'Create Paybill payment reference'}
                     </button>
                   )}
                   {paymentStatus === 'waiting' && showManualPaymentCheck && (

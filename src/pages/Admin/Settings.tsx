@@ -48,7 +48,7 @@ function normalizeSupportTime(value: string) {
 }
 
 function formatSupportHours(fromDay: string, toDay: string, opensAt: string, closesAt: string) {
-  return `${fromDay} – ${toDay}: ${normalizeSupportTime(opensAt)} – ${normalizeSupportTime(closesAt)}`
+  return `${fromDay}, ${toDay}: ${normalizeSupportTime(opensAt)}, ${normalizeSupportTime(closesAt)}`
 }
 
 function parseSupportHours(value: string) {
@@ -236,6 +236,7 @@ function Settings() {
   const [useSeparateWhatsapp, setUseSeparateWhatsapp] = useState(
     settings.supportPhone.replace(/\D/g, '') !== settings.whatsappPhone.replace(/\D/g, ''),
   )
+  const [storeLocations, setStoreLocations] = useState(settings.storeLocations)
   const [supportAddress, setSupportAddress] = useState(settings.supportAddress)
   const [supportHours, setSupportHours] = useState(settings.supportHours)
   const [postalAddress, setPostalAddress] = useState(settings.postalAddress)
@@ -272,6 +273,7 @@ function Settings() {
     setSupportPhone(settings.supportPhone)
     setWhatsappPhone(settings.whatsappPhone)
     setUseSeparateWhatsapp(hasSeparateWhatsapp)
+    setStoreLocations(settings.storeLocations)
     setSupportAddress(settings.supportAddress)
     setSupportHours(settings.supportHours)
     setPostalAddress(settings.postalAddress)
@@ -370,6 +372,12 @@ function Settings() {
       return
     }
 
+    if (storeLocations.some((location) => !location.trim() || location.trim().length > 255)) {
+      setFormError('Enter a store location of up to 255 characters, or remove the empty location.')
+      setSaveState('error')
+      return
+    }
+
     setSaveState('saving')
     setFormError('')
     try {
@@ -378,6 +386,7 @@ function Settings() {
         supportPhone,
         whatsappPhone: effectiveWhatsappPhone,
         supportAddress,
+        storeLocations,
         supportHours,
         postalAddress,
         healthSafetyCode,
@@ -419,6 +428,7 @@ function Settings() {
       || supportPhone.trim() !== settings.supportPhone
       || (useSeparateWhatsapp ? whatsappPhone.trim() : supportPhone.trim()) !== settings.whatsappPhone
       || useSeparateWhatsapp !== (settings.supportPhone.replace(/\D/g, '') !== settings.whatsappPhone.replace(/\D/g, ''))
+      || JSON.stringify(storeLocations.map((location) => location.trim())) !== JSON.stringify(settings.storeLocations)
       || supportAddress.trim() !== settings.supportAddress
       || supportHours.trim() !== settings.supportHours
       || postalAddress.trim() !== settings.postalAddress
@@ -451,6 +461,8 @@ function Settings() {
       settings.postalAddress,
       settings.ppbWebsite,
       settings.premisesRegistrationNumber,
+      settings.storeLocations,
+      storeLocations,
       settings.supportAddress,
       settings.supportEmail,
       settings.supportHours,
@@ -611,18 +623,48 @@ function Settings() {
               />
             </div>
           )}
-          <div className="form-group">
-            <label htmlFor="support-address">Store location</label>
-            <input
-              id="support-address"
-              type="text"
-              value={supportAddress}
-              onChange={(e) => {
-                setSupportAddress(e.target.value)
+          <section className="settings-locations" aria-labelledby="store-locations-title">
+            <div className="settings-locations__header">
+              <h3 id="store-locations-title">Store locations</h3>
+              <p>Manage your main address and the store addresses shown in the website footer.</p>
+            </div>
+            <div className="form-group settings-locations__primary">
+              <label htmlFor="support-address">Primary support address</label>
+              <input id="support-address" type="text" value={supportAddress} onChange={(event) => {
+                setSupportAddress(event.target.value)
                 markDirty()
-              }}
-            />
-          </div>
+              }} />
+              <p className="settings-field-note">Shown in the footer when no store locations are added.</p>
+            </div>
+            <div className="settings-locations__heading">
+              <h4>Footer locations</h4>
+              <span>{storeLocations.length} {storeLocations.length === 1 ? 'location' : 'locations'}</span>
+            </div>
+            <div className="settings-locations__list">
+              {storeLocations.map((location, index) => (
+                <div className="settings-locations__row" key={index}>
+                  <div className="form-group">
+                    <label htmlFor={`store-location-${index}`}>Store location {index + 1}</label>
+                    <input id={`store-location-${index}`} type="text" maxLength={255} value={location}
+                      placeholder="Store name, area, city"
+                      onChange={(event) => {
+                        setStoreLocations((locations) => locations.map((entry, position) => position === index ? event.target.value : entry))
+                        markDirty()
+                      }} />
+                  </div>
+                  <button className="settings-locations__remove" type="button" aria-label={`Remove store location ${index + 1}`} onClick={() => {
+                    setStoreLocations((locations) => locations.filter((_, position) => position !== index))
+                    markDirty()
+                  }}>Remove</button>
+                </div>
+              ))}
+              {storeLocations.length === 0 && <p className="settings-field-note">No additional locations. Your primary support address will be displayed.</p>}
+            </div>
+            <button className="settings-locations__add" type="button" onClick={() => {
+              setStoreLocations((locations) => locations.length ? [...locations, ''] : [supportAddress, ''])
+              markDirty()
+            }}>+ Add store location</button>
+          </section>
           <div className="form-group">
             <label htmlFor="support-hours">Support hours</label>
             <div className="settings-support-hours" id="support-hours">

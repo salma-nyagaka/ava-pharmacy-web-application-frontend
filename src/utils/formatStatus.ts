@@ -7,7 +7,7 @@ export function formatStatus(value: string | null | undefined): string {
 
 export function formatPaymentMethod(value: string): string {
   const labels: Record<string, string> = {
-    mpesa_stk: 'M-Pesa STK Push',
+    mpesa_stk: 'M-Pesa prompt',
     mpesa_paybill: 'M-Pesa Paybill',
     card: 'Card (historical)',
     cash_on_delivery: 'Cash on delivery (historical)',

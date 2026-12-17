@@ -234,7 +234,7 @@ function Invoices() {
       <div className="admin-page__header">
         <div>
           <h1>Invoices &amp; Payments</h1>
-          <p className="admin-page__subtitle">Manage customer invoices, provider payouts, payment rules, reconciliation, and finance reports in one place.</p>
+          <p className="admin-page__subtitle">Track customer invoices, monitor payments, and manage provider payouts.</p>
         </div>
         {financeView === 'invoices' && <button
           className="btn btn--primary"
@@ -247,10 +247,10 @@ function Invoices() {
       </div>
 
       <div className="pm-tabs" aria-label="Finance sections">
-        <button className={`pm-tab ${financeView === 'invoices' ? 'pm-tab--active' : ''}`} type="button" onClick={() => setSearchParams({ view: 'invoices' })}>
+        <button className={`pm-tab ${financeView === 'invoices' ? 'pm-tab--active' : ''}`} type="button" aria-pressed={financeView === 'invoices'} onClick={() => setSearchParams({ view: 'invoices' })}>
           Customer invoices
         </button>
-        <button className={`pm-tab ${financeView === 'payouts' ? 'pm-tab--active' : ''}`} type="button" onClick={() => setSearchParams({ view: 'payouts' })}>
+        <button className={`pm-tab ${financeView === 'payouts' ? 'pm-tab--active' : ''}`} type="button" aria-pressed={financeView === 'payouts'} onClick={() => setSearchParams({ view: 'payouts' })}>
           Provider payments &amp; reports
         </button>
       </div>
@@ -288,8 +288,13 @@ function Invoices() {
         </div>
       </div>
 
+      <section className="inv-panel" aria-label="Customer invoices">
+      <div className="inv-panel__header">
+        <div><h2>Customer invoices</h2><p>Review orders and their payment activity.</p></div>
+        <span className="inv-panel__count" role="status">{loading ? 'Loading…' : `${total.toLocaleString()} invoice${total === 1 ? '' : 's'}`}</span>
+      </div>
       {/* Filters */}
-      <div className="admin-page__filters" style={{ marginBottom: '1rem' }}>
+      <div className="admin-page__filters inv-filters">
         <input aria-label="Search by order #, customer, email"
           type="search"
           placeholder="Search by order #, customer, email…"
@@ -326,38 +331,37 @@ function Invoices() {
             <tr>
               <th>Invoice #</th>
               <th>Customer</th>
-              <th>Email</th>
               <th>Date</th>
               <th>Order Status</th>
               <th>Payment</th>
               <th style={{ textAlign: 'right' }}>Total</th>
-              <th></th>
+              <th><span className="inv-sr-only">Actions</span></th>
             </tr>
           </thead>
           <tbody>
             {loading ? (
               Array.from({ length: 8 }).map((_, i) => (
                 <tr key={i}>
-                  {Array.from({ length: 8 }).map((__, j) => (
+                  {Array.from({ length: 7 }).map((__, j) => (
                     <td key={j}><div className="admin-skeleton" style={{ height: 16 }} /></td>
                   ))}
                 </tr>
               ))
             ) : invoices.length === 0 ? (
-              <tr><td colSpan={8} className="admin-table__empty">No invoices found.</td></tr>
+              <tr><td colSpan={7} className="admin-table__empty">No invoices found. Try adjusting your search or filters.</td></tr>
             ) : (
               invoices.map((inv) => (
                 <tr key={inv.id} className="admin-table__row inv-row" onClick={() => setSelected(inv)}>
                   <td className="inv-row__number">{inv.order_number}</td>
-                  <td>{inv.customer_name}</td>
-                  <td className="inv-row__email">{inv.customer_email}</td>
+                  <td><span className="inv-row__customer">{inv.customer_name}</span><span className="inv-row__email">{inv.customer_email}</span></td>
                   <td className="inv-row__date">{fmtDate(inv.created_at)}</td>
                   <td><span className={statusClass(inv.status)}>{formatStatus(inv.status)}</span></td>
                   <td><span className={paymentStatusClass(inv.payment_status)}>{formatStatus(inv.payment_status)}</span></td>
-                  <td style={{ textAlign: 'right', fontWeight: 700 }}>{fmtKsh(inv.total)}</td>
+                  <td className="inv-row__total">{fmtKsh(inv.total)}</td>
                   <td>
                     <button
                       className="inv-row__view"
+                      aria-label={`View invoice ${inv.order_number}`}
                       type="button"
                       onClick={(e) => { e.stopPropagation(); setSelected(inv) }}
                     >
@@ -405,6 +409,8 @@ function Invoices() {
           </div>
         </div>
       )}
+
+      </section>
 
       {/* Invoice modal */}
       {selected && <InvoiceModal invoice={selected} onClose={() => setSelected(null)} />}

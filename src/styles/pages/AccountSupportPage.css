@@ -1,0 +1,103 @@
+
+.asupport { max-width:1160px; padding:12px 0 32px; margin:0 auto; color:#0b214d; }
+.asupport * { box-sizing:border-box; }
+.asupport-header { display:flex; justify-content:space-between; gap:20px; align-items:center; margin-bottom:24px; }
+.asupport-eyebrow { margin:0 0 7px; font-size:10px; color:#e81750; font-weight:700; letter-spacing:.1em; }
+.asupport h1 { font-size:26px; line-height:1.3; letter-spacing:-.6px; margin:0 0 7px; }
+.asupport-header > div > p:last-child { color:#64748b; font-size:12px; margin:0; line-height:1.6; }
+.asupport-button { min-height:40px; border:1px solid #cbd5e1; background:white; color:#0b214d; border-radius:7px; padding:9px 16px; font:inherit; font-size:12px; font-weight:600; cursor:pointer; line-height:1.5; }
+.asupport-button:hover { background:#f8fafc; }
+.asupport-button--primary { background:#e81750; border-color:#e81750; color:white; }
+.asupport-button--primary:hover { background:#ce1044; }
+.asupport button:disabled { opacity:.55; cursor:not-allowed; }
+.asupport-shortcuts { display:grid; grid-template-columns:1fr 1fr .8fr; gap:14px; margin-bottom:24px; }
+.asupport-shortcuts > a,.asupport-summary { display:flex; gap:12px; align-items:center; padding:16px; background:#fff; border:1px solid #e2e8f0; border-radius:10px; text-decoration:none; color:inherit; min-width:0; }
+.asupport-shortcuts > a:hover { border-color:#f7acc2; background:#fffbfc; }
+.asupport-shortcuts > a > span { display:grid; place-items:center; width:32px; height:32px; background:#fff1f5; color:#e81750; border-radius:8px; font-size:18px; flex-shrink:0; }
+.asupport-shortcuts strong { display:block; font-size:12px; line-height:1.5; }
+.asupport-shortcuts small { display:block; font-size:10px; color:#64748b; margin-top:3px; line-height:1.5; }
+.asupport-summary > strong { font-size:26px; color:#2563eb; }
+.asupport-summary span { font-size:12px; font-weight:600; }
+.asupport-layout { display:grid; grid-template-columns:320px minmax(0,1fr); gap:20px; align-items:start; }
+.asupport-card { border:1px solid #e2e8f0; border-radius:12px; background:white; min-width:0; }
+.asupport-section-head { display:flex; justify-content:space-between; gap:12px; align-items:center; }
+.asupport h2 { font-size:16px; margin:0; line-height:1.5; font-weight:700; }
+.asupport-section-head h2 span { background:#f1f5f9; color:#64748b; font-size:10px; border-radius:5px; padding:2px 6px; margin-left:5px; }
+.asupport-section-head p { color:#64748b; font-size:12px; line-height:1.6; margin:5px 0 0; }
+.asupport-requests { overflow:hidden; }
+.asupport-requests > .asupport-section-head { padding:18px 16px 14px; }
+.asupport-text-button { padding:4px 0; background:none; border:0; color:#64748b; font-size:11px; cursor:pointer; }
+.asupport-search { display:block; padding:0 16px; }
+.asupport input,.asupport select,.asupport textarea { font:inherit; color:#334155; font-size:12px; border:1px solid #cbd5e1; border-radius:7px; padding:10px 12px; background:white; width:100%; min-width:0; line-height:1.6; }
+.asupport input::placeholder,.asupport textarea::placeholder { color:#94a3b8; }
+.asupport textarea { resize:vertical; }
+.asupport-search input { background:#f8fafc; }
+.asupport-filter { display:flex; align-items:center; gap:12px; padding:12px 16px; font-size:11px; color:#64748b; }
+.asupport-filter select { padding:6px 9px; font-size:11px; }
+.asupport-ticket-list { border-top:1px solid #f1f5f9; max-height:520px; overflow-y:auto; }
+.asupport-ticket { display:block; width:100%; text-align:left; padding:16px; border:0; border-bottom:1px solid #f1f5f9; border-left:3px solid transparent; background:white; cursor:pointer; color:#0b214d; }
+.asupport-ticket:hover { background:#f8fafc; }
+.asupport-ticket.is-selected { border-left-color:#e81750; background:#fff7fa; }
+.asupport-ticket-meta { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; font-size:10px; color:#64748b; }
+.asupport-ticket > strong { display:block; font-size:12px; line-height:1.6; font-weight:600; overflow-wrap:anywhere; }
+.asupport-ticket-footer { display:block; color:#64748b; font-size:10px; line-height:1.6; margin-top:8px; }
+.asupport-status { display:inline-flex; border-radius:20px; padding:3px 8px; font-size:10px; font-weight:600; white-space:nowrap; }
+.asupport-status--open { background:#eff6ff; color:#2563eb; }
+.asupport-status--in-progress { background:#fffbeb; color:#a16207; }
+.asupport-status--resolved { background:#f0fdf4; color:#15803d; }
+.asupport-refresh-note { font-size:10px; line-height:1.6; padding:12px 16px; color:#94a3b8; margin:0; }
+.asupport-detail { padding:24px; }
+.asupport-form { margin-top:24px; }
+.asupport-form fieldset { padding:0; border:0; margin:0; display:grid; gap:18px; min-width:0; }
+.asupport-form-row { display:grid; grid-template-columns:.8fr 1.2fr; gap:16px; }
+.asupport-form label { display:flex; flex-wrap:wrap; gap:7px; align-items:baseline; font-size:12px; font-weight:600; }
+.asupport-form label small { font-size:10px; color:#94a3b8; font-weight:400; }
+.asupport-form label > :is(input,select,textarea) { flex:0 0 100%; font-weight:400; }
+.asupport-privacy { margin:0; padding:12px; border-radius:7px; background:#f8fafc; color:#64748b; font-size:11px; line-height:1.6; }
+.asupport-form-actions { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:10px; padding-top:4px; }
+.asupport-conversation-head { display:flex; gap:16px; align-items:flex-start; justify-content:space-between; border-bottom:1px solid #e2e8f0; padding-bottom:18px; }
+.asupport-conversation-head h2 { font-size:18px; overflow-wrap:anywhere; }
+.asupport-conversation-head > div { min-width:0; }
+.asupport-conversation-head > div > p:last-child { margin:6px 0 0; font-size:11px; color:#64748b; line-height:1.6; overflow-wrap:anywhere; }
+.asupport-messages { display:flex; flex-direction:column; gap:16px; padding:24px 0; }
+.asupport-message { background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:14px 16px; max-width:94%; align-self:flex-start; width:100%; }
+.asupport-message--own { background:#fff7fa; border-color:#fce2eb; align-self:flex-end; }
+.asupport-message > div { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:8px; }
+.asupport-message strong { font-size:11px; font-weight:700; }
+.asupport-message span { font-size:10px; color:#94a3b8; }
+.asupport-message p { font-size:12px; line-height:1.8; color:#334155; white-space:pre-wrap; overflow-wrap:anywhere; margin:8px 0 0; }
+.asupport-reply { padding-top:18px; border-top:1px solid #e2e8f0; }
+.asupport-reply > label { display:block; margin-bottom:8px; font-size:12px; font-weight:600; }
+.asupport-reply > div { display:flex; align-items:center; justify-content:space-between; gap:14px; margin-top:12px; }
+.asupport-reply > div > span { color:#94a3b8; font-size:10px; line-height:1.5; }
+.asupport-alert { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; padding:12px; border:1px solid #fecaca; border-radius:8px; background:#fff7f7; color:#b91c1c; font-size:12px; line-height:1.7; margin:0 0 16px; }
+.asupport-alert button { background:transparent; border:0; color:inherit; text-decoration:underline; cursor:pointer; font:inherit; font-size:11px; }
+.asupport-notice,.asupport-resolved { background:#f0fdf4; border:1px solid #bbf7d0; color:#15803d; padding:12px; border-radius:8px; font-size:12px; line-height:1.7; margin:16px 0; }
+.asupport-empty { padding:24px 18px; text-align:center; color:#64748b; font-size:12px; line-height:1.7; }
+.asupport-empty strong { color:#334155; font-size:13px; }
+.asupport-empty p { margin:6px 0; }
+.asupport-empty--conversation { padding:80px 20px; }
+.asupport-empty--conversation > span { display:grid; place-items:center; width:48px; height:48px; border-radius:12px; background:#fff1f5; color:#e81750; font-size:24px; margin:0 auto 16px; }
+.asupport-empty--conversation .asupport-button { margin-top:20px; }
+.asupport :is(button,input,textarea,select,a):focus-visible { outline:2px solid #2563eb; outline-offset:3px; }
+.asupport-sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+@media(max-width:1050px) { .asupport-layout { grid-template-columns:280px minmax(0,1fr); gap:16px; } .asupport-form-row { grid-template-columns:1fr; } .asupport-shortcuts { grid-template-columns:1fr 1fr; } .asupport-summary { grid-column:1/-1; padding:12px 16px; } }
+@media(max-width:760px) { .asupport-layout { grid-template-columns:1fr; } .asupport-ticket-list { max-height:280px; } .asupport-header { align-items:flex-start; } .asupport h1 { font-size:23px; } .asupport-detail { padding:18px; } }
+@media(max-width:480px) { .asupport-header { flex-direction:column; gap:12px; } .asupport-shortcuts { grid-template-columns:1fr; } .asupport-conversation-head { flex-wrap:wrap; } .asupport-reply > div { align-items:flex-start; flex-direction:column; } .asupport-reply button { width:100%; } }
+
+/* Bound the conversation so message history scrolls independently of the reply form. */
+.asupport-detail--chat { display:flex; flex-direction:column; height:clamp(540px,75dvh,780px); min-height:0; overflow:hidden; }
+.asupport-detail--chat > :not(.asupport-messages) { flex-shrink:0; }
+.asupport-detail--chat .asupport-messages { flex:1 1 0; min-height:0; overflow-y:auto; overscroll-behavior-y:contain; scrollbar-gutter:stable; padding:18px 8px 18px 0; }
+.asupport-detail--chat .asupport-message { flex-shrink:0; }
+.asupport-detail--chat .asupport-reply textarea { min-height:64px; max-height:120px; }
+.asupport-detail--chat .asupport-reply { padding-top:12px; }
+.asupport-conversation-tools { display:flex; flex-direction:column; align-items:flex-end; gap:8px; flex-shrink:0; }
+.asupport-messages:focus-visible { outline:2px solid #2563eb; outline-offset:2px; border-radius:6px; }
+@media(max-width:480px) {
+  .asupport-detail--chat { height:clamp(520px,80dvh,700px); padding:14px; }
+  .asupport-detail--chat .asupport-conversation-head { gap:8px; padding-bottom:12px; }
+  .asupport-conversation-tools { flex-direction:row; align-items:center; justify-content:space-between; width:100%; }
+  .asupport-detail--chat .asupport-reply > div { flex-direction:row; align-items:center; }
+  .asupport-detail--chat .asupport-reply button { width:auto; flex-shrink:0; }
+}

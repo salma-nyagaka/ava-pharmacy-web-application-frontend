@@ -1,3 +1,4 @@
+import PharmacistLicenceGate from '../PharmacistLicenceGate'
 import { dashboardForRole } from '../../utils/roleNavigation'
 import { Navigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
@@ -25,5 +26,5 @@ export default function RoleRoute({ allowedRoles, children }: RoleRouteProps) {
     return <Navigate to={dashboardForRole(role)} replace />
   }
 
-  return <>{children}</>
+  return role === 'pharmacist' ? <PharmacistLicenceGate>{children}</PharmacistLicenceGate> : <>{children}</>
 }

@@ -907,6 +907,8 @@ export interface ClinicianPrescriptionItem {
   frequency: string
   duration: string
   quantity_measurement?: string
+  selected_branch?: string
+  selected_inventory_id?: number | null
   variant_id?: number | null
   product_variant_id?: number | null
   product_id?: number | null
@@ -917,12 +919,28 @@ export interface ClinicianPrescriptionItem {
   notes?: string
 }
 
+
+function expandMedicationLocations(variants: ClinicianCatalogVariant[]): ClinicianCatalogVariant[] {
+  return variants.flatMap<ClinicianCatalogVariant>((variant) => variant.locations?.length
+    ? variant.locations.map((location) => ({
+        ...variant,
+        selected_inventory_id: location.inventory_id,
+        branch_names: [location.branch_name],
+        available_quantity: location.available_quantity,
+      }))
+    : [{ ...variant, can_prescribe: false, can_select: false }])
+}
+
 export interface ClinicianCatalogVariant {
   id: number
   product_id: number
   product_name: string
   variant_name: string
   display_name: string
+  selected_branch?: string
+  selected_inventory_id?: number | null
+  locations?: Array<{ inventory_id: number; branch_name: string; available_quantity: number; batch_number: string }>
+  branch_names?: string[]
   brand_name: string
   sku: string
   price: string
@@ -1021,7 +1039,7 @@ export async function createPediatricianPrescription(payload: {
 async function searchCatalogVariantsFor(endpoint: string, query: string, limit = 12): Promise<ClinicianCatalogVariant[]> {
   const res = await apiClient.get(endpoint, { params: { q: query, limit } })
   const payload = unwrap<{ results?: ClinicianCatalogVariant[] }>(res.data, { results: [] })
-  return payload.results ?? []
+  return expandMedicationLocations(payload.results ?? [])
 }
 
 export async function searchClinicianCatalogVariants(query: string, limit = 12): Promise<ClinicianCatalogVariant[]> {

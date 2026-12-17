@@ -1,3 +1,4 @@
+import { isOwnChatMessage } from '../../utils/chatMessageOwnership'
 import ClinicalNotes from '../../components/ClinicalNotes'
 import { preferredScrollBehavior } from '../../utils/motion'
 import Dialog from '../../components/Dialog/Dialog'
@@ -598,7 +599,7 @@ function PediatricianConsultation() {
       setPaymentStage(intent.status === 'succeeded' ? 'completed' : 'waiting')
       setPaymentNotice(intent.status === 'succeeded'
         ? 'Payment completed. Preparing your consultation chat…'
-        : `Payment in progress. Approve the STK Push sent to ${intent.phoneNumber || formData.phone}.`)
+        : `Payment in progress. Approve the M-Pesa prompt sent to ${intent.phoneNumber || formData.phone}.`)
       if (intent.status === 'succeeded') {
         await finalizePaymentAndOpenChat(intent)
       }
@@ -626,7 +627,7 @@ function PediatricianConsultation() {
           return
         }
         setPaymentStage('waiting')
-        setPaymentNotice(intent.lastError || 'Payment confirmation has not reached us yet. Complete the STK Push, then check again.')
+        setPaymentNotice(intent.lastError || 'Payment confirmation has not reached us yet. Complete the M-Pesa prompt, then check again.')
         return
       }
       await finalizePaymentAndOpenChat(intent)
@@ -1094,11 +1095,11 @@ function PediatricianConsultation() {
               </svg>
             </div>
             <div>
-              <h3>Book lab tests</h3>
-              <p>Choose tests, schedule sample collection, and track results from your account.</p>
+              <h3>Lab requests & results</h3>
+              <p>Your doctor or paediatrician orders tests during your consultation. Track requests and results in your account.</p>
             </div>
-            <Link to="/lab-tests" className="btn btn--primary btn--sm ac-cta-card__btn">
-              Browse tests
+            <Link to="/account/lab-tests" className="btn btn--primary btn--sm ac-cta-card__btn">
+              View requests
             </Link>
           </div>
 
@@ -1263,7 +1264,7 @@ function PediatricianConsultation() {
 
               <div className="dc-chat__messages">
                 {currentConsultation.messages.length === 0 && (
-                  <div className="dc-msg dc-msg--doctor">
+                  <div className="dc-msg dc-msg--doctor" data-chat-side="incoming">
                     <div className="dc-msg__avatar">{getInitials(clinicianName)}</div>
                     <div className="dc-msg__bubble">
                       <p>Your pediatric consultation has started. You can send your first message now.</p>
@@ -1285,9 +1286,9 @@ function PediatricianConsultation() {
                       <Link className="btn btn--outline btn--sm" to={dispensing?.backendId ? `/prescriptions?prescription=${dispensing.backendId}` : '/prescriptions'}>View prescription</Link>
                     </div>
                   }
-                  const isPatient = message.sender === user?.id
+                  const isPatient = isOwnChatMessage(message.sender, user?.id)
                   return (
-                    <div key={message.id} className={`dc-msg dc-msg--${isPatient ? 'patient' : 'doctor'}`}>
+                    <div key={message.id} data-chat-side={isPatient ? 'outgoing' : 'incoming'} className={`dc-msg dc-msg--${isPatient ? 'patient' : 'doctor'}`}>
                       {!isPatient && (
                         <div className="dc-msg__avatar">{getInitials(clinicianName)}</div>
                       )}

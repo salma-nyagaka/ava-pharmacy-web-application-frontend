@@ -1,3 +1,4 @@
+import Dialog from '../../components/Dialog/Dialog'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   adminLabPartnerService,
@@ -17,8 +18,10 @@ const formatDate = (value?: string | null) => {
 
 const getErrorMessage = (error: unknown) => error instanceof Error ? error.message : 'The review action could not be completed.'
 
-export default function LabApprovalQueue() {
+export default function LabApprovalQueue({ onReviewed }: { onReviewed?: () => Promise<void> }) {
   const [queue, setQueue] = useState<AdminLabApprovalQueueApi>({ partner_applications: [], laboratory_applications: [], counts: { partners: 0, laboratories: 0 } })
+  const [search, setSearch] = useState('')
+  const [page, setPage] = useState(1)
   const [tab, setTab] = useState<ApprovalTab>('partners')
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [noteAction, setNoteAction] = useState<ReviewAction | null>(null)
@@ -43,12 +46,18 @@ export default function LabApprovalQueue() {
   useEffect(() => { void load() }, [load])
 
   const records = tab === 'partners' ? queue.partner_applications : queue.laboratory_applications
-  const selected = useMemo(() => records.find((item) => Number(item.id) === selectedId) ?? records[0] ?? null, [records, selectedId])
+  const selected = useMemo(() => records.find((item) => Number(item.id) === selectedId) ?? null, [records, selectedId])
+  const filtered = records.filter(item => [item.name, item.reference, 'partner_name' in item ? item.partner_name : '', item.email, 'county' in item ? item.county : ''].some(value => value?.toLowerCase().includes(search.trim().toLowerCase())))
+  const pages = Math.max(1, Math.ceil(filtered.length / 10))
+  const currentPage = Math.min(page, pages)
+  const rows = filtered.slice((currentPage - 1) * 10, currentPage * 10)
   const isPartner = tab === 'partners'
   const selectedPartner = isPartner ? selected as AdminLabPartnerApi | null : null
   const selectedLaboratory = !isPartner ? selected as AdminLaboratoryFacilityApi | null : null
 
   const changeTab = (nextTab: ApprovalTab) => {
+    if (saving) return
+    setSearch(''); setPage(1)
     setTab(nextTab)
     setSelectedId(null)
     setNoteAction(null)
@@ -67,10 +76,12 @@ export default function LabApprovalQueue() {
       } else {
         await adminLabPartnerService.actionFacility(selected.id, { action: action as 'verify' | 'request_changes' | 'suspend', note: reason })
       }
+      setSelectedId(null)
       setNoteAction(null)
       setNote('')
-      setFeedback(action === 'verify' ? `${isPartner ? 'Partner' : 'Laboratory'} approved and moved out of the review queue.` : 'Review outcome saved.')
+      setFeedback(action === 'verify' ? `${isPartner ? 'Partner' : 'Laboratory'} approved. ${isPartner ? 'New partners receive an email to activate their login and register laboratories.' : 'The partner can now configure its tests and technicians.'}` : 'Review outcome saved.')
       await load()
+      await onReviewed?.()
     } catch (requestError) {
       setError(getErrorMessage(requestError))
     } finally {
@@ -84,31 +95,34 @@ export default function LabApprovalQueue() {
   }
 
   return <section className="lap-page" aria-label="Laboratory approval applications">
-    <div className="lap-intro">
-      <div><p className="lap-eyebrow">Approval workflow</p><h2>Applications</h2><p>Review the legal partner first. After approval, review each laboratory separately. Tests and technicians are enabled only after the laboratory is approved.</p></div>
-      <button className="btn btn--outline btn--sm" type="button" onClick={() => void load()} disabled={loading}>Refresh queue</button>
+    <div className="cm-kpi-grid lap-summary">
+      {[
+        { label: 'Partner applications', count: queue.counts.partners, icon: <><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></> },
+        { label: 'Laboratory applications', count: queue.counts.laboratories, icon: <><path d="M9 3h6M10 3v7l-6 9a1.5 1.5 0 0 0 1.3 2h13.4a1.5 1.5 0 0 0 1.3-2l-6-9V3M8 15h8"/></> },
+        { label: 'Awaiting review', count: queue.counts.partners + queue.counts.laboratories, icon: <><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></> },
+      ].map(({ label, count, icon }) => <div className="cm-kpi-card" key={label}>
+        <div className="cm-kpi-card__body"><span className="cm-kpi-card__label">{label}</span><strong className="cm-kpi-card__value">{loading ? '—' : count}</strong></div>
+        <div className="cm-kpi-card__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75">{icon}</svg></div>
+      </div>)}
     </div>
+    <div className="lap-list-heading"><div><h2>Application review</h2><p>Approve the partner first, then review each laboratory they register.</p></div><button className="btn btn--outline btn--sm" type="button" onClick={() => void load()} disabled={loading || saving}>{loading ? 'Refreshing…' : 'Refresh'}</button></div>
 
     <div className="lap-tabs" role="tablist" aria-label="Application type">
       <button type="button" role="tab" aria-selected={tab === 'partners'} className={tab === 'partners' ? 'lap-tabs__tab lap-tabs__tab--active' : 'lap-tabs__tab'} onClick={() => changeTab('partners')}>Partner applications <span>{queue.counts.partners}</span></button>
       <button type="button" role="tab" aria-selected={tab === 'laboratories'} className={tab === 'laboratories' ? 'lap-tabs__tab lap-tabs__tab--active' : 'lap-tabs__tab'} onClick={() => changeTab('laboratories')}>Laboratory applications <span>{queue.counts.laboratories}</span></button>
     </div>
 
-    {error && <div className="cm-inline-error">{error}</div>}
-    {feedback && <div className="cm-inline-success">{feedback}</div>}
+    {error && <div className="cm-inline-error" role="alert">{error}</div>}
+    {feedback && <div className="cm-inline-success" role="status">{feedback}</div>}
 
-    <div className="lap-layout">
-      <aside className="lap-queue" aria-label={`${isPartner ? 'Partner' : 'Laboratory'} applications`}>
-        <div className="lap-queue__heading"><h3>{isPartner ? 'Awaiting partner review' : 'Awaiting laboratory review'}</h3><span>{records.length}</span></div>
-        {loading ? <p className="lap-empty">Loading applications…</p> : records.length === 0 ? <p className="lap-empty">No {isPartner ? 'partner' : 'laboratory'} applications are awaiting review.</p> : records.map((record) => {
-          const active = Number(record.id) === Number(selected?.id)
-          const title = isPartner ? (record as AdminLabPartnerApi).name : (record as AdminLaboratoryFacilityApi).name
-          const subtitle = isPartner ? (record as AdminLabPartnerApi).reference : `${(record as AdminLaboratoryFacilityApi).partner_name} · ${(record as AdminLaboratoryFacilityApi).county}`
-          const documents = isPartner ? (record as AdminLabPartnerApi).documents?.length ?? 0 : (record as AdminLaboratoryFacilityApi).documents?.length ?? 0
-          return <button key={record.id} className={active ? 'lap-queue__item lap-queue__item--active' : 'lap-queue__item'} type="button" onClick={() => { setSelectedId(Number(record.id)); setNoteAction(null); setNote('') }}><strong>{title || 'Unnamed application'}</strong><span>{subtitle || 'Reference pending'}</span><small>{documents} document{documents === 1 ? '' : 's'} submitted</small></button>
-        })}
-      </aside>
-
+    <div className="cm-toolbar"><div className="cm-toolbar__right"><div className="cm-search-box"><svg className="cm-search-box__icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><circle cx="9" cy="9" r="5.75"/><path d="m13.5 13.5 4 4"/></svg><input aria-label="Search applications" placeholder="Search name, reference or email…" type="search" value={search} onChange={event => { setSearch(event.target.value); setPage(1) }} /></div></div></div>
+    <div className="cm-panel"><div className="cm-table-wrap"><table className="cm-table"><thead><tr><th>{isPartner ? 'Lab partner' : 'Laboratory'}</th><th>{isPartner ? 'Contact' : 'Partner / location'}</th><th>Documents</th><th>Submitted</th><th>Status</th><th>Actions</th></tr></thead><tbody>
+      {loading ? <tr><td colSpan={6} className="lap-empty">Loading applications…</td></tr> : rows.map(record => <tr key={record.id}><td><div className="lap-record"><span className="lap-avatar" aria-hidden="true">{(record.name || 'Lab').split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase()}</span><div><strong>{record.name || 'Unnamed application'}</strong><small>{record.reference}</small></div></div></td><td><div className="lap-record-contact">{isPartner ? <><span>{record.email || 'No email'}</span><small>{record.phone || 'No phone'}</small></> : <><span>{(record as AdminLaboratoryFacilityApi).partner_name}</span><small>{(record as AdminLaboratoryFacilityApi).county || 'Location not supplied'}</small></>}</div></td><td>{record.documents?.length ?? 0} submitted</td><td>{formatDate(record.submitted_at)}</td><td><span className="status-pill status-pill--warning">Awaiting review</span></td><td><button type="button" className="cm-row-btn cm-row-btn--edit" disabled={saving} onClick={() => { setSelectedId(Number(record.id)); setNoteAction(null); setNote(''); setError('') }}>Review</button></td></tr>)}
+      {!loading && !rows.length && <tr><td colSpan={6} className="lap-empty">{search ? 'No applications match your search.' : `No ${isPartner ? 'partner' : 'laboratory'} applications awaiting review.`}</td></tr>}
+    </tbody></table></div></div>
+    {!loading && filtered.length > 0 && <div className="lap-pagination"><span>Showing {(currentPage - 1) * 10 + 1}–{Math.min(currentPage * 10, filtered.length)} of {filtered.length} applications</span><div><button className="btn btn--outline btn--sm" type="button" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>Previous</button><span>Page {currentPage} of {pages}</span><button className="btn btn--outline btn--sm" type="button" disabled={currentPage === pages} onClick={() => setPage(currentPage + 1)}>Next</button></div></div>}
+    {selected && <div className="modal-overlay" onClick={() => { if (!saving) setSelectedId(null) }}><Dialog className="lap-review-modal" busy={saving} onClose={() => setSelectedId(null)} onClick={event => event.stopPropagation()}><div className="modal__header"><h2>Review {isPartner ? 'partner' : 'laboratory'} application</h2><button className="modal__close" aria-label="Close review" disabled={saving} type="button" onClick={() => setSelectedId(null)}>×</button></div>
+      {error && <p className="cm-inline-error" role="alert">{error}</p>}
       <article className="lap-review">
         {!selected ? <div className="lap-empty lap-empty--large">Choose an application to begin review.</div> : isPartner && selectedPartner ? <>
           <header className="lap-review__header"><div><p className="lap-eyebrow">Step 1 of 2 - legal partner</p><h2>{selectedPartner.name}</h2><p>{selectedPartner.reference} · Submitted {formatDate(selectedPartner.submitted_at)}</p></div><span className="status-pill status-pill--warning">Awaiting review</span></header>
@@ -121,16 +135,28 @@ export default function LabApprovalQueue() {
           <ReviewActions saving={saving} noteAction={noteAction} note={note} onNoteChange={setNote} onApprove={() => void review('verify')} onRequest={() => startNote('request_changes')} onReject={() => startNote('suspend')} onCancel={() => setNoteAction(null)} onSubmitNote={() => void review(noteAction!, note.trim())} requestLabel="Request changes" rejectLabel="Suspend application" />
         </>}
       </article>
-    </div>
+    </Dialog></div>}
   </section>
 }
 
 function DocumentList({ documents }: { documents?: Array<{ id?: number; name?: string; download_url?: string }> }) {
-  if (!documents?.length) return <p className="lap-empty">No documents submitted.</p>
-  return <div className="lap-documents">{documents.map((document) => document.download_url ? <a key={document.id} href={document.download_url} target="_blank" rel="noreferrer"><span>PDF</span>{document.name || 'View document'}</a> : <span key={document.id}>{document.name || 'Document uploaded'}</span>)}</div>
+  return documents?.length ? <div className="lap-documents">{documents.map((document, index) => <DownloadDocument key={document.id ?? index} document={document} />)}</div> : <p className="lap-empty">No documents submitted.</p>
+}
+
+function DownloadDocument({ document }: { document: { name?: string; download_url?: string } }) {
+  const [downloading, setDownloading] = useState(false)
+  const [error, setError] = useState('')
+  const download = async () => {
+    if (!document.download_url || downloading) return
+    setDownloading(true); setError('')
+    try { await adminLabPartnerService.downloadDocument(document.download_url, document.name || 'Document') }
+    catch { setError('Download failed. Please try again.') }
+    finally { setDownloading(false) }
+  }
+  return <div className="lap-document-row"><div className="lap-document-row__info"><span className="lap-document-type" aria-hidden="true">FILE</span><strong>{document.name || 'Submitted document'}</strong></div><button className="btn btn--outline btn--sm" type="button" disabled={downloading || !document.download_url} onClick={() => void download()} aria-label={`Download ${document.name || 'document'}`}>{downloading ? 'Downloading…' : document.download_url ? 'Download' : 'Unavailable'}</button>{error && <p className="lap-document-error" role="alert">{error}</p>}</div>
 }
 
 function ReviewActions({ saving, noteAction, note, onNoteChange, onApprove, onRequest, onReject, onCancel, onSubmitNote, requestLabel = 'Request documents', rejectLabel = 'Reject application' }: { saving: boolean; noteAction: ReviewAction | null; note: string; onNoteChange: (value: string) => void; onApprove: () => void; onRequest: () => void; onReject: () => void; onCancel: () => void; onSubmitNote: () => void; requestLabel?: string; rejectLabel?: string }) {
-  if (noteAction) return <div className="lap-note"><label>{noteAction === 'request_docs' || noteAction === 'request_changes' ? 'Required changes' : 'Reason'}<textarea autoFocus value={note} onChange={(event) => onNoteChange(event.target.value)} placeholder="Give the applicant clear next steps…" /></label><div className="cm-row-actions"><button className="btn btn--ghost btn--sm" type="button" onClick={onCancel}>Cancel</button><button className="btn btn--primary btn--sm" type="button" disabled={saving || !note.trim()} onClick={onSubmitNote}>{saving ? 'Saving…' : 'Send outcome'}</button></div></div>
-  return <div className="lap-actions"><button className="btn btn--primary btn--sm" disabled={saving} type="button" onClick={onApprove}>Approve</button><button className="btn btn--outline btn--sm" disabled={saving} type="button" onClick={onRequest}>{requestLabel}</button><button className="btn btn--ghost btn--sm" disabled={saving} type="button" onClick={onReject}>{rejectLabel}</button></div>
+  if (noteAction) return <div className="lap-note"><label>{noteAction === 'request_docs' || noteAction === 'request_changes' ? 'Required changes' : 'Reason'}<textarea autoFocus value={note} onChange={(event) => onNoteChange(event.target.value)} placeholder="Give the applicant clear next steps…" /></label><div className="cm-row-actions"><button className="btn btn--ghost btn--sm" type="button" disabled={saving} onClick={onCancel}>Cancel</button><button className="btn btn--primary btn--sm" type="button" disabled={saving || !note.trim()} onClick={onSubmitNote}>{saving ? 'Saving…' : 'Send outcome'}</button></div></div>
+  return <div className="lap-actions"><button className="btn btn--primary btn--sm" disabled={saving} type="button" onClick={onApprove}>{saving ? 'Saving…' : 'Approve'}</button><button className="btn btn--outline btn--sm" disabled={saving} type="button" onClick={onRequest}>{requestLabel}</button><button className="btn btn--ghost btn--sm" disabled={saving} type="button" onClick={onReject}>{rejectLabel}</button></div>
 }

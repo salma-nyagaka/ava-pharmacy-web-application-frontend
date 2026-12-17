@@ -1,3 +1,5 @@
+import { useSearchParams } from 'react-router-dom'
+import CreateLaboratoryTest from './CreateLaboratoryTest'
 import { formatStatus } from '../../utils/formatStatus'
 import Dialog from '../../components/Dialog/Dialog'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -9,7 +11,7 @@ import {
 } from '../../services/adminLabPartnerService'
 import LabRequestManagement from './LabRequestManagement'
 import LabApprovalQueue from './LabApprovalQueue'
-import { fetchLabTests, type LabTest } from '../../services/labService'
+import { fetchAdminLabTests, type LabTest } from '../../services/labService'
 import '../../styles/admin/AdminShared.css'
 import '../../styles/admin/shared/AdminEntityManagement.css'
 import '../../styles/admin/LabPartnerManagement.css'
@@ -48,8 +50,10 @@ function facilityReadiness(facility: AdminLaboratoryFacilityApi) {
 }
 
 export default function LabPartnerManagement() {
+  const [searchParams] = useSearchParams()
+  const [showCreateTest, setShowCreateTest] = useState(false)
   const [partners, setPartners] = useState<AdminLabPartnerApi[]>([])
-  const [operationsTab, setOperationsTab] = useState<OperationsTab>('applications')
+  const [operationsTab, setOperationsTab] = useState<OperationsTab>(searchParams.get('view') === 'requests' ? 'requests' : searchParams.get('view') === 'network' ? 'network' : 'applications')
   const [partnerQueue, setPartnerQueue] = useState<PartnerQueue>('pending')
   const [facilities, setFacilities] = useState<AdminLaboratoryFacilityApi[]>([])
   const [availableTests, setAvailableTests] = useState<LabTest[]>([])
@@ -78,7 +82,7 @@ export default function LabPartnerManagement() {
       const [partnerData, facilityData, testData] = await Promise.all([
         adminLabPartnerService.listPartners(),
         adminLabPartnerService.listFacilities(),
-        fetchLabTests(),
+        fetchAdminLabTests(),
       ])
       setPartners(partnerData)
       setFacilities(facilityData)
@@ -91,6 +95,11 @@ export default function LabPartnerManagement() {
   }, [])
 
   useEffect(() => { void load() }, [load])
+
+  useEffect(() => {
+    const view = searchParams.get('view')
+    if (view === 'requests' || view === 'network' || view === 'applications') setOperationsTab(view)
+  }, [searchParams])
 
   useEffect(() => {
     if (operationsTab === 'network') setPartnerQueue('verified')
@@ -125,7 +134,7 @@ export default function LabPartnerManagement() {
     if (partnerId !== selectedPartnerId) {
       setSelectedPartnerId(partnerId)
     }
-    const firstFacility = facilities.find((facility) => Number(facility.partner) === partnerId && facility.status === 'verified')
+    const firstFacility = facilities.find((facility) => Number(facility.partner) === partnerId)
     if (firstFacility && !selectedFacilityId) {
       setSelectedFacilityId(Number(firstFacility.id))
       setFacilityTab('overview')
@@ -138,7 +147,7 @@ export default function LabPartnerManagement() {
       return
     }
     setSelectedPartnerId(partnerId)
-    setSelectedFacilityId(Number(facilities.find((facility) => Number(facility.partner) === partnerId && facility.status === 'verified')?.id ?? 0) || null)
+    setSelectedFacilityId(Number(facilities.find((facility) => Number(facility.partner) === partnerId)?.id ?? 0) || null)
     setFacilityTab('overview')
   }
 
@@ -152,6 +161,17 @@ export default function LabPartnerManagement() {
     setSelectedPartnerId(Number(facility.partner))
     setSelectedFacilityId(facilityId)
     setFacilityTab('overview')
+  }
+
+  const provisionPartnerLogin = async () => {
+    if (!selectedPartner?.id) return
+    setSaving(true); setError(''); setFeedback('')
+    try {
+      await adminLabPartnerService.provisionPartnerAccount(selectedPartner.id)
+      await load()
+      setFeedback('Partner login prepared. An activation email lets them set their password and register laboratories.')
+    } catch (requestError) { setError(errorMessage(requestError)) }
+    finally { setSaving(false) }
   }
 
   const closePartner = () => {
@@ -275,19 +295,19 @@ export default function LabPartnerManagement() {
 
       <div className="lp-operations-tabs" role="tablist" aria-label="Laboratory operations">
         <button type="button" role="tab" aria-selected={operationsTab === 'applications'} className={operationsTab === 'applications' ? 'lp-operations-tabs__tab lp-operations-tabs__tab--active' : 'lp-operations-tabs__tab'} onClick={() => setOperationsTab('applications')}>Applications</button>
-        <button type="button" role="tab" aria-selected={operationsTab === 'network'} className={operationsTab === 'network' ? 'lp-operations-tabs__tab lp-operations-tabs__tab--active' : 'lp-operations-tabs__tab'} onClick={() => setOperationsTab('network')}>Approved network</button>
+        <button type="button" role="tab" aria-selected={operationsTab === 'network'} className={operationsTab === 'network' ? 'lp-operations-tabs__tab lp-operations-tabs__tab--active' : 'lp-operations-tabs__tab'} onClick={() => setOperationsTab('network')}>Lab partners & laboratories</button>
         <button type="button" role="tab" aria-selected={operationsTab === 'requests'} className={operationsTab === 'requests' ? 'lp-operations-tabs__tab lp-operations-tabs__tab--active' : 'lp-operations-tabs__tab'} onClick={() => setOperationsTab('requests')}>Lab Requests</button>
       </div>
 
-      {operationsTab === 'requests' ? <LabRequestManagement embedded /> : operationsTab === 'applications' ? <LabApprovalQueue /> : <>
+      {operationsTab === 'requests' ? <LabRequestManagement embedded /> : operationsTab === 'applications' ? <LabApprovalQueue onReviewed={load} /> : <>
 
       <section className="lp-explorer" aria-label="Laboratory information explorer">
-        <div className="lp-explorer__heading"><h2>Approved laboratory network</h2><p>Select an approved legal partner, then a verified laboratory to manage its profile, test catalogue, and technicians.</p></div>
+        <div className="lp-explorer__heading"><h2>Approved laboratory network</h2><p>Select a lab partner to see all their laboratories, review new facilities, and manage approved tests and technicians.</p></div>
         <div className="lp-explorer__controls">
           <label><span>1. Lab partner</span><select disabled={loading} value={selectedPartnerId ?? ''} onChange={(event) => selectPartnerFromDropdown(event.target.value ? Number(event.target.value) : null)}><option value="">{loading ? 'Loading lab partners…' : 'Select a lab partner'}</option>{queuePartners.map((partner) => <option key={partner.id} value={partner.id}>{partner.name} · {partner.reference}</option>)}</select></label>
-          <label><span>2. Laboratory</span><select disabled={!selectedPartnerId} value={selectedFacilityId ?? ''} onChange={(event) => selectLabFromDropdown(event.target.value ? Number(event.target.value) : null)}><option value="">{selectedPartnerId ? 'Select a laboratory' : 'Choose a partner first'}</option>{selectedFacilities.filter((facility) => facility.status === 'verified').map((facility) => <option key={facility.id} value={facility.id}>{facility.name} · {facility.county || 'Location pending'}</option>)}</select></label>
+          <label><span>2. Laboratory</span><select disabled={!selectedPartnerId} value={selectedFacilityId ?? ''} onChange={(event) => selectLabFromDropdown(event.target.value ? Number(event.target.value) : null)}><option value="">{selectedPartnerId ? 'Select a laboratory' : 'Choose a partner first'}</option>{selectedFacilities.map((facility) => <option key={facility.id} value={facility.id}>{facility.name} · {facility.county || 'Location pending'}</option>)}</select></label>
         </div>
-        <p className="lp-explorer__hint">{selectedFacility ? `Managing ${selectedFacility.name}.` : selectedPartner ? 'Choose one of this partner’s verified laboratories.' : partners.length === 0 ? 'No partners have been added yet. Add a partner to begin.' : 'Choose an approved partner to begin.'}</p>
+        <p className="lp-explorer__hint">{selectedFacility ? `Managing ${selectedFacility.name}.` : selectedPartner ? 'Choose one of this partner’s laboratories.' : partners.length === 0 ? 'No partners have been added yet. Add a partner to begin.' : 'Choose an approved partner to begin.'}</p>
       </section>
 
       {error && <div className="cm-inline-error">{error}</div>}
@@ -296,22 +316,36 @@ export default function LabPartnerManagement() {
 
       {selectedPartner && <section className="lp-workspace">
           {partnerQueue === 'verified' &&
-          <div className="lp-workspace__header"><div><h2>{selectedPartner.name}</h2><p>{selectedPartner.reference} · Legal partner workspace</p></div><span className={statusClass(selectedPartner.status)}>{formatStatus(selectedPartner.status)}</span></div>
+          <div className="lp-workspace__header"><div><h2>{selectedPartner.name}</h2><p>{selectedPartner.reference} · Legal partner workspace</p></div><div className="cm-row-actions"><span className={statusClass(selectedPartner.status)}>{formatStatus(selectedPartner.status)}</span>{!selectedPartner.user && <button className="btn btn--primary btn--sm" type="button" disabled={saving} onClick={() => void provisionPartnerLogin()}>{saving ? 'Preparing…' : 'Set up partner login'}</button>}</div></div>
           }
           <div className="lp-workspace__body">
+            {(selectedFacilities.length > 1 || (!selectedFacility && selectedFacilities.length > 0)) && <section className="lp-partner-labs" aria-label="Partner laboratories"><h3>Laboratories ({selectedFacilities.length})</h3><div className="cm-table-wrap"><table className="cm-table"><thead><tr><th>Laboratory</th><th>Location</th><th>Status</th><th>Action</th></tr></thead><tbody>{selectedFacilities.map(facility => <tr key={facility.id} className={Number(facility.id) === selectedFacilityId ? 'lp-lab-row--selected' : undefined}><td><strong>{facility.name}</strong><span className="lap-record-contact"><small>{facility.reference}</small></span></td><td>{facility.county || 'Not supplied'}</td><td><span className={statusClass(facility.status)}>{formatStatus(facility.status)}</span></td><td><button className="cm-row-btn cm-row-btn--edit" type="button" aria-pressed={Number(facility.id) === selectedFacilityId} onClick={() => selectLabFromDropdown(Number(facility.id))}>{Number(facility.id) === selectedFacilityId ? 'Selected laboratory' : 'View laboratory'}</button></td></tr>)}{!selectedFacilities.length && <tr><td colSpan={4}>This partner has not registered any laboratories yet.</td></tr>}</tbody></table></div></section>}
+
             <section className="lrm-section">
               {!selectedFacilities.length && <p>No laboratories have been registered by this partner.</p>}
               {selectedFacility && <>
-                <div className="lp-facility-context"><div><p>Selected laboratory</p><h3>{selectedFacility.name}</h3><span>{selectedFacility.reference} · {selectedFacility.county}</span></div><div className="lp-facility-context__status"><span className={statusClass(selectedFacility.status)}>{formatStatus(selectedFacility.status)}</span>{facilityTab === 'overview' && <div className="cm-row-actions">{selectedFacility.status !== 'verified' && <button className="btn btn--primary btn--sm" disabled={saving || selectedPartner.status !== 'verified'} title={selectedPartner.status !== 'verified' ? 'Verify the legal partner before reviewing this laboratory.' : undefined} type="button" onClick={() => openFacilityPrompt(selectedFacility, 'verify')}>Verify facility</button>}<button className="btn btn--outline btn--sm" disabled={saving} type="button" onClick={() => openFacilityPrompt(selectedFacility, 'request_changes')}>Request changes</button>{selectedFacility.status !== 'suspended' && <button className="btn btn--ghost btn--sm" disabled={saving} type="button" onClick={() => openFacilityPrompt(selectedFacility, 'suspend')}>Suspend</button>}</div>}</div></div>
+                <div className="lp-facility-context"><div><p>Laboratory</p><h3>{selectedFacility.name}</h3><span>{selectedFacility.reference}</span></div><div className="lp-facility-context__status"><span className={statusClass(selectedFacility.status)}>{formatStatus(selectedFacility.status)}</span>{facilityTab === 'overview' && <div className="cm-row-actions">{selectedFacility.status !== 'verified' && <button className="btn btn--primary btn--sm" disabled={saving || selectedPartner.status !== 'verified'} title={selectedPartner.status !== 'verified' ? 'Verify the legal partner before reviewing this laboratory.' : undefined} type="button" onClick={() => openFacilityPrompt(selectedFacility, 'verify')}>Verify facility</button>}<button className="btn btn--outline btn--sm" disabled={saving} type="button" onClick={() => openFacilityPrompt(selectedFacility, 'request_changes')}>Request changes</button>{selectedFacility.status !== 'suspended' && <button className="btn btn--ghost btn--sm" disabled={saving} type="button" onClick={() => openFacilityPrompt(selectedFacility, 'suspend')}>Suspend</button>}</div>}</div></div>
                 <div className="lp-tabs lp-tabs--facility" role="tablist" aria-label="Selected laboratory">
                   <button className={facilityTab === 'overview' ? 'lp-tabs__tab lp-tabs__tab--active' : 'lp-tabs__tab'} type="button" onClick={() => setFacilityTab('overview')}>Overview</button>
-                  <button className={facilityTab === 'offerings' ? 'lp-tabs__tab lp-tabs__tab--active' : 'lp-tabs__tab'} type="button" onClick={() => setFacilityTab('offerings')}>Test catalogue <span>{selectedFacility.offerings?.length ?? 0}</span></button>
+                  <button className={facilityTab === 'offerings' ? 'lp-tabs__tab lp-tabs__tab--active' : 'lp-tabs__tab'} type="button" onClick={() => setFacilityTab('offerings')}>Lab tests <span>{selectedFacility.offerings?.length ?? 0}</span></button>
                   <button className={facilityTab === 'technicians' ? 'lp-tabs__tab lp-tabs__tab--active' : 'lp-tabs__tab'} type="button" onClick={() => setFacilityTab('technicians')}>Technicians <span>{selectedFacility.technicians?.length ?? 0}</span></button>
                 </div>
-                {facilityTab === 'overview' && <><div className="lrm-info-grid"><div><small>Location</small><br /><strong>{selectedFacility.county || '-'}</strong><br />{selectedFacility.address || 'Address not supplied'}</div><div><small>Collection</small><br />{selectedFacility.home_collection_enabled ? 'Home sample collection' : 'Facility visits only'}<br />{selectedFacility.physical_result_pickup_enabled ? 'Physical pickup available' : 'Digital results only'}</div><div><small>Review readiness</small><br /><strong>{facilityReadiness(selectedFacility)}</strong><br />{selectedFacility.status_note || 'No review note'}</div><div><small>Facility licence</small><br /><strong>{selectedFacility.license_number || '-'}</strong><br />Expires {formatDate(selectedFacility.license_expiry)}</div><div><small>Accreditation</small><br /><strong>{selectedFacility.accreditation || '-'}</strong></div><div><small>Contact</small><br /><strong>{selectedFacility.phone || '-'}</strong><br />{selectedFacility.email || '-'}</div></div><div className={selectedFacility.documents?.length ? 'lp-overview-documents' : 'lp-overview-documents lp-overview-documents--missing'}><strong>Compliance documents</strong><span>{(selectedFacility.documents ?? []).map((document) => `${document.name} (${document.status})`).join(', ') || 'No facility compliance document has been uploaded.'}</span></div></>}
-                {facilityTab === 'offerings' && <><div className="lp-catalogue-toolbar"><p className="lp-catalogue-gate">{selectedFacility.status === 'verified' && selectedFacility.is_active !== false ? 'Update approved laboratory test details as needed.' : 'The test catalogue is locked until this laboratory is verified.'}</p><button className="btn btn--primary btn--sm" disabled={selectedFacility.status !== 'verified' || selectedFacility.is_active === false || availableTests.every((test) => (selectedFacility.offerings ?? []).some((offering) => Number(offering.test) === test.id))} type="button" onClick={() => { const nextTest = availableTests.find((test) => !(selectedFacility.offerings ?? []).some((offering) => Number(offering.test) === test.id)); setNewOfferingTestId(nextTest ? String(nextTest.id) : ''); setOfferingDraft({ price: String(nextTest?.price ?? ''), turnaround: nextTest?.turnaround ?? '', homeCollection: selectedFacility.home_collection_enabled !== false }); setShowAddOffering(true) }}>Add test</button></div><div className="cm-table-wrap"><table className="cm-table"><thead><tr><th>Test</th><th>Price</th><th>Turnaround</th><th>Home collection</th><th>Actions</th></tr></thead><tbody>{(selectedFacility.offerings ?? []).map((offering) => <tr key={offering.id}><td>{offering.test_name}</td><td>KSh {Number(offering.price ?? 0).toLocaleString()}</td><td>{offering.turnaround}</td><td>{offering.home_collection_available ? 'Yes' : 'No'}</td><td><button className="btn btn--outline btn--sm" disabled={selectedFacility.status !== 'verified' || selectedFacility.is_active === false} title={selectedFacility.status !== 'verified' ? 'Verify this laboratory before editing its test catalogue.' : undefined} type="button" onClick={() => openOfferingEditor(offering)}>Edit</button></td></tr>)}{!selectedFacility.offerings?.length && <tr><td colSpan={5}>No active tests in this catalogue.</td></tr>}</tbody></table></div></>}
+                {facilityTab === 'overview' && <><dl className="lp-facility-details">
+                  <div><dt>Location</dt><dd><strong>{selectedFacility.county || 'Not supplied'}</strong><span>{selectedFacility.address || 'Address not supplied'}</span></dd></div>
+                  <div><dt>Collection</dt><dd><strong>{selectedFacility.home_collection_enabled ? 'Home sample collection' : 'Facility visits only'}</strong><span>{selectedFacility.physical_result_pickup_enabled ? 'Physical pickup available' : 'Digital results only'}</span></dd></div>
+                  {(selectedFacility.status !== 'verified' || selectedFacility.status_note) && <div><dt>Review</dt><dd>{selectedFacility.status !== 'verified' && <strong>{facilityReadiness(selectedFacility)}</strong>}{selectedFacility.status_note && <span>{selectedFacility.status_note}</span>}</dd></div>}
+                  <div><dt>Facility licence</dt><dd><strong>{selectedFacility.license_number || 'Not supplied'}</strong><span>Expires {formatDate(selectedFacility.license_expiry)}</span>{selectedFacility.accreditation && <span>Accreditation: {selectedFacility.accreditation}</span>}</dd></div>
+                  <div><dt>Contact</dt><dd><strong>{selectedFacility.phone || 'Not supplied'}</strong><span>{selectedFacility.email || 'Email not supplied'}</span></dd></div>
+                </dl><section className="lp-compliance" aria-label="Compliance documents">
+                  <h4>Compliance documents</h4>
+                  {selectedFacility.documents?.length ? selectedFacility.documents.map(document => <div className="lp-compliance__row" key={document.id}>
+                    <span>{document.name}</span><span className={statusClass(document.status)}>{formatStatus(document.status)}</span>
+                    {document.download_url && <button className="btn btn--outline btn--sm" type="button" aria-label={`Download ${document.name}`} onClick={() => void adminLabPartnerService.downloadFacilityDocument(document.download_url!, document.name || 'facility-document')}>Download</button>}
+                  </div>) : <p className="lp-compliance__missing">No facility compliance document has been uploaded.</p>}
+                </section></>}
+                {facilityTab === 'offerings' && <><div className="lp-catalogue-toolbar"><p className="lp-catalogue-gate">{selectedFacility.status === 'verified' && selectedFacility.is_active !== false ? 'Manage tests, prices and turnaround times for this laboratory.' : 'The test catalogue is locked until this laboratory is verified.'}</p><button className="btn btn--primary btn--sm" disabled={selectedFacility.status !== 'verified' || selectedFacility.is_active === false || availableTests.every((test) => (selectedFacility.offerings ?? []).some((offering) => Number(offering.test) === test.id))} type="button" onClick={() => { const nextTest = availableTests.find((test) => !(selectedFacility.offerings ?? []).some((offering) => Number(offering.test) === test.id)); setNewOfferingTestId(nextTest ? String(nextTest.id) : ''); setOfferingDraft({ price: String(nextTest?.price ?? ''), turnaround: nextTest?.turnaround ?? '', homeCollection: selectedFacility.home_collection_enabled !== false }); setShowAddOffering(true) }}>Add existing test</button><button className="btn btn--primary btn--sm" type="button" disabled={saving || selectedFacility.status !== 'verified' || selectedFacility.is_active === false} onClick={() => setShowCreateTest(true)}>Create test</button></div><div className="cm-table-wrap"><table className="cm-table"><thead><tr><th>Test</th><th>Price</th><th>Turnaround</th><th>Home collection</th><th>Actions</th></tr></thead><tbody>{(selectedFacility.offerings ?? []).map((offering) => <tr key={offering.id}><td>{offering.test_name}</td><td>KSh {Number(offering.price ?? 0).toLocaleString()}</td><td>{offering.turnaround}</td><td>{offering.home_collection_available ? 'Yes' : 'No'}</td><td><button className="btn btn--outline btn--sm" disabled={selectedFacility.status !== 'verified' || selectedFacility.is_active === false} title={selectedFacility.status !== 'verified' ? 'Verify this laboratory before editing its test catalogue.' : undefined} type="button" onClick={() => openOfferingEditor(offering)}>Edit</button></td></tr>)}{!selectedFacility.offerings?.length && <tr><td colSpan={5}>No active tests in this catalogue.</td></tr>}</tbody></table></div></>}
                 {facilityTab === 'technicians' && <div className="cm-table-wrap"><table className="cm-table"><thead><tr><th>Technician</th><th>Specialty</th><th>Account</th><th>Status</th><th>Actions</th></tr></thead><tbody>{(selectedFacility.technicians ?? []).map((technician) => <tr key={technician.id}><td><strong>{technician.name || technician.user_name}</strong><br /><small>{technician.email || technician.user_email}</small></td><td>{technician.specialty || '-'}</td><td>{technician.user ? 'Provisioned' : 'Pending'}</td><td><span className={statusClass(technician.status)}>{formatStatus(technician.status)}</span></td><td>{technician.status === 'active' ? <button className="btn btn--outline btn--sm" disabled={saving} type="button" onClick={() => { setPromptNote(''); setTechnicianPrompt(technician) }}>Suspend</button> : <button className="btn btn--primary btn--sm" disabled={saving} type="button" onClick={() => void updateTechnician(technician, 'approve')}>Activate</button>}</td></tr>)}{!selectedFacility.technicians?.length && <tr><td colSpan={5}>No technicians assigned to this laboratory.</td></tr>}</tbody></table></div>}
-                {facilityTab === 'overview' && Boolean(selectedFacility.documents?.length) && <div className="cm-row-actions lp-facility-actions">{(selectedFacility.documents ?? []).map((document) => document.download_url && <button key={document.id} className="btn btn--outline btn--sm" type="button" onClick={() => void adminLabPartnerService.downloadFacilityDocument(document.download_url!, document.name || 'facility-document')}>Download {document.name}</button>)}</div>}
+
               </>}
             </section>
           </div>
@@ -322,6 +356,8 @@ export default function LabPartnerManagement() {
 
 
       {technicianPrompt && <div className="modal-overlay" onClick={() => setTechnicianPrompt(null)}><Dialog busy={saving} onClose={() => setTechnicianPrompt(null)} className="modal" onClick={(event) => event.stopPropagation()}><div className="modal__header"><h2>Suspend technician</h2><button aria-label="Close dialog" className="modal__close" type="button" onClick={() => setTechnicianPrompt(null)}>×</button></div><div className="modal__content"><p>Provide the reason for suspending {technicianPrompt.name || technicianPrompt.user_name}.</p><div className="form-group"><label htmlFor="field-labpartnermanagement-323-25340">Suspension reason</label><textarea id="field-labpartnermanagement-323-25340" autoFocus value={promptNote} onChange={(event) => setPromptNote(event.target.value)} /></div><div className="modal__actions"><button className="btn btn--ghost" type="button" onClick={() => setTechnicianPrompt(null)}>Cancel</button><button className="btn btn--primary" type="button" disabled={saving || !promptNote.trim()} onClick={() => { void updateTechnician(technicianPrompt, 'reject', promptNote.trim()).then(() => { setTechnicianPrompt(null); setPromptNote('') }) }}>{saving ? 'Saving…' : 'Suspend technician'}</button></div></div></Dialog></div>}
+
+      {showCreateTest && selectedFacility && <CreateLaboratoryTest facility={selectedFacility} onClose={() => setShowCreateTest(false)} onSaved={updated => { replaceFacility(updated); setShowCreateTest(false); setFeedback(`Test created for ${updated.name}.`); void fetchAdminLabTests().then(tests => setAvailableTests(tests.filter(test => test.isActive))).catch(() => setError('The test was saved, but the available test list could not refresh. Refresh the page before adding an existing test.')) }} />}
 
       {editingOffering && <div className="modal-overlay" onClick={() => setEditingOffering(null)}><Dialog busy={saving} onClose={() => setEditingOffering(null)} className="modal" onClick={(event) => event.stopPropagation()}><div className="modal__header"><h2>Edit test catalogue entry</h2><button aria-label="Close dialog" className="modal__close" type="button" onClick={() => setEditingOffering(null)}>×</button></div><div className="modal__content"><div className="form-group"><label htmlFor="field-labpartnermanagement-325-26478">Test</label><input id="field-labpartnermanagement-325-26478" disabled value={editingOffering.test_name || 'Selected test'} /></div><div className="form-group"><label htmlFor="field-labpartnermanagement-325-26679">Price (KSh)</label><input id="field-labpartnermanagement-325-26679" type="number" min="1" value={offeringDraft.price} onChange={(event) => setOfferingDraft((current) => ({ ...current, price: event.target.value }))} /></div><div className="form-group"><label htmlFor="field-labpartnermanagement-325-26972">Turnaround time</label><input id="field-labpartnermanagement-325-26972" value={offeringDraft.turnaround} onChange={(event) => setOfferingDraft((current) => ({ ...current, turnaround: event.target.value }))} /></div><label className="lp-checkbox"><input type="checkbox" checked={offeringDraft.homeCollection} onChange={(event) => setOfferingDraft((current) => ({ ...current, homeCollection: event.target.checked }))} /> Home sample collection available</label><div className="modal__actions"><button className="btn btn--ghost" type="button" onClick={() => setEditingOffering(null)}>Cancel</button><button className="btn btn--primary" type="button" disabled={saving} onClick={() => void saveOffering()}>{saving ? 'Saving…' : 'Save changes'}</button></div></div></Dialog></div>}
 

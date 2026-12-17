@@ -1,3 +1,4 @@
+import { useAuth } from '../context/AuthContext'
 import type { AdminOrder } from '../services/adminOrderService'
 import { formatPaymentMethod, formatStatus } from '../utils/formatStatus'
 import Dialog from './Dialog/Dialog'
@@ -59,6 +60,8 @@ interface Props {
 }
 
 export default function OrderManageModal({ order: activeOrder, busy, error, orderNote, setOrderNote, onClose, onNextStatus, onSaveNote }: Props) {
+  const { user } = useAuth()
+  const canProcess = user?.role === 'pharmacist'
   const close = () => { if (!busy) onClose() }
   return (
 
@@ -72,7 +75,7 @@ export default function OrderManageModal({ order: activeOrder, busy, error, orde
                   <span className={`status status--${activeOrder.status}`}>{ORDER_STATUS_LABELS[activeOrder.status] ?? activeOrder.status}</span>
                 </div>
                 <p className="order-manage-modal__subtitle">
-                  Review items and update fulfilment.
+                  Review items, payments, fulfilment and the staff activity timeline.
                 </p>
               </div>
               <div className="order-manage-modal__header-actions">
@@ -155,7 +158,7 @@ export default function OrderManageModal({ order: activeOrder, busy, error, orde
                   </div>
                   <div className="order-modal-actions">
                     <div className="order-modal-actions__primary">
-                      {nextOrderStatus(activeOrder) ? (
+                      {canProcess && nextOrderStatus(activeOrder) ? (
                         <button
                           className="btn btn--primary btn--sm order-modal-actions__button"
                           type="button"
@@ -165,7 +168,7 @@ export default function OrderManageModal({ order: activeOrder, busy, error, orde
                           {ORDER_ACTION_LABELS[nextOrderStatus(activeOrder) as string]} order
                         </button>
                       ) : (
-                        <p className="order-modal-hint">No further operational status change is needed for this order.</p>
+                        <p className="order-modal-hint">Pharmacists process and fulfil orders. Administrators oversee progress and can add staff notes.</p>
                       )}
                     </div>
 

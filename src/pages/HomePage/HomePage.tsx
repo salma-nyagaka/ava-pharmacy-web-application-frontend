@@ -16,19 +16,16 @@ import { categoryCardImages } from '../../data/categoryCardImages'
 import HomeSearch from '../../components/HomeSearch/HomeSearch'
 import LazySection from '../../components/LazySection/LazySection'
 import ContentBlocks from '../../components/ContentBlocks/ContentBlocks'
+import ProductCarousel from '../../components/ProductCarousel/ProductCarousel'
 import '../../styles/pages/HomePage.css'
 
-const FEATURED_PRODUCTS_LIMIT = 5
 const isAvailableProduct = (product: CatalogProduct) => product.stockSource !== 'out'
-const isEligibleFeaturedProduct = (product: CatalogProduct) => isAvailableProduct(product) && !product.requiresPrescription
 
 function HomePage() {
   const categoryTrackRef = useRef<HTMLDivElement | null>(null)
   const [addedId, setAddedId] = useState<number | null>(null)
   const [canScrollLeft, setCanScrollLeft] = useState(false)
   const [canScrollRight, setCanScrollRight] = useState(true)
-  const [toast, setToast] = useState<string | null>(null)
-  const toastTimer = useRef<number | null>(null)
   const navigate = useNavigate()
   const { categories } = useCatalog()
   const { isLoggedIn } = useAuth()
@@ -53,18 +50,17 @@ function HomePage() {
     { key: 'delivery', title: 'Free Delivery',       subtitle: settings.freeDeliveryThreshold > 0 ? `On orders from KSh ${settings.freeDeliveryThreshold.toLocaleString('en-KE')}` : 'On all orders', color: 'green'  },
     { key: 'support',  title: 'Expert Pharmacists',  subtitle: settings.pharmacistConsultationHours, color: 'blue'   },
     { key: 'quality',  title: 'Genuine Products',    subtitle: 'Certified & lab-verified stock',               color: 'purple' },
-    { key: 'secure',   title: 'M-Pesa Payments',    subtitle: 'Pay with STK Push or Paybill',               color: 'amber'  },
+    { key: 'secure',   title: 'M-Pesa Payments',    subtitle: 'Pay with M-Pesa prompt or Paybill',               color: 'amber'  },
   ]
 
-  const { products: offerProducts, loading: offersLoading } = useProducts({ on_offer: true, inventory_status: 'available', page_size: 5 })
-  const { products: catalogProducts, loading: catalogLoading } = useProducts({ page_size: 48 })
+  const { products: offerProducts } = useProducts({ on_offer: true, inventory_status: 'available', page_size: 5 })
   const { products: latestStockedProducts, loading: newLoading } = useProducts({
     page_size: 5,
     ordering: '-created_at',
     inventory_status: 'available',
   })
-  const [featuredSeedProducts, setFeaturedSeedProducts] = useState<CatalogProduct[]>([])
-  const [featuredLoading, setFeaturedLoading] = useState(true)
+  const [topRatedProducts, setTopRatedProducts] = useState<CatalogProduct[]>([])
+  const [topRatedLoading, setTopRatedLoading] = useState(true)
   const visibleCategories = categories.filter((category) => {
     const normalizedName = category.name.trim().toLowerCase()
     const normalizedSlug = category.slug.trim().toLowerCase()
@@ -89,18 +85,6 @@ function HomePage() {
     if (product.badge?.trim()) return product.badge.trim()
     return null
   }
-
-  const showToast = (message: string) => {
-    setToast(message)
-    if (toastTimer.current) window.clearTimeout(toastTimer.current)
-    toastTimer.current = window.setTimeout(() => setToast(null), 2200)
-  }
-
-  useEffect(() => {
-    return () => {
-      if (toastTimer.current) window.clearTimeout(toastTimer.current)
-    }
-  }, [])
 
   const refreshWishlist = () => {
     if (!isLoggedIn) {
@@ -127,22 +111,18 @@ function HomePage() {
   useEffect(() => {
     let isMounted = true
 
-    void fetchFeaturedProducts()
+    void fetchFeaturedProducts('home_top_rated')
       .then((items) => {
         if (!isMounted) return
-        setFeaturedSeedProducts(
-          items
-            .map(mapApiProduct)
-            .filter(isEligibleFeaturedProduct),
-        )
+        setTopRatedProducts(items.map(mapApiProduct))
       })
       .catch(() => {
         if (!isMounted) return
-        setFeaturedSeedProducts([])
+        setTopRatedProducts([])
       })
       .finally(() => {
         if (!isMounted) return
-        setFeaturedLoading(false)
+        setTopRatedLoading(false)
       })
 
     return () => {
@@ -257,30 +237,7 @@ function HomePage() {
     return () => window.clearInterval(timer)
   }, [hasMultipleHeroBanners, visibleHomeBanners.length, heroPaused, heroInteracting, reducedMotion])
 
-  const featuredProducts = useMemo(() => {
-    const seen = new Set<number>()
-    const merged: CatalogProduct[] = []
-
-    const appendUnique = (products: CatalogProduct[]) => {
-      products.forEach((product) => {
-        if (seen.has(product.id) || !isEligibleFeaturedProduct(product)) return
-        seen.add(product.id)
-        merged.push(product)
-      })
-    }
-
-    appendUnique(featuredSeedProducts)
-    appendUnique(catalogProducts)
-
-    return merged.slice(0, FEATURED_PRODUCTS_LIMIT)
-  }, [featuredSeedProducts, catalogProducts])
-
   const newProducts = useMemo(() => latestStockedProducts.slice(0, 5), [latestStockedProducts])
-
-  const topRatedProducts = useMemo(
-    () => featuredProducts.filter((product) => product.reviews > 0 && product.rating > 0).slice(0, 5),
-    [featuredProducts],
-  )
 
   const spotlightOfferProducts = useMemo(() => {
     return [...offerProducts]
@@ -290,7 +247,7 @@ function HomePage() {
   }, [offerProducts])
 
   const productJsonLd = useMemo(() => {
-    const items = [...spotlightOfferProducts, ...featuredProducts, ...newProducts]
+    const items = [...spotlightOfferProducts, ...topRatedProducts, ...newProducts]
       .filter((product, index, self) => self.findIndex((p) => p.id === product.id) === index)
       .slice(0, 12)
       .map((product) => ({
@@ -308,7 +265,7 @@ function HomePage() {
         },
       }))
     return JSON.stringify({ '@context': 'https://schema.org', '@type': 'ItemList', itemListElement: items })
-  }, [spotlightOfferProducts, featuredProducts, newProducts])
+  }, [spotlightOfferProducts, topRatedProducts, newProducts])
   const formatPrice = (price: number) => {
     return `KSh ${price.toLocaleString()}`
   }
@@ -421,7 +378,6 @@ function HomePage() {
       stockSource: product.stockSource === 'out' ? 'warehouse' : (product.stockSource ?? 'branch'),
     })
     setAddedId(product.id)
-    showToast(`${product.name} added to cart`)
     window.setTimeout(() => {
       setAddedId((prev) => (prev === product.id ? null : prev))
     }, 1200)
@@ -851,46 +807,42 @@ function HomePage() {
           </div>
         </section>
       )}
-      <LazySection fallback={<div className="lazy-placeholder" />}>
-      <section className="section offers-preview home-section--offers">
-        <div className="container">
-          {renderSectionHeader('offers', 'Limited time', 'Products On Offer', 'Monthly deals on health essentials, while stocks last.')}
-          {offersLoading ? (
-            renderSkeletonGrid(5, true)
-          ) : spotlightOfferProducts.length === 0 ? (
-            <div className="empty-state">
-              <p className="empty-state__message">No live offers are available right now.</p>
+      {spotlightOfferProducts.length > 0 && (
+        <LazySection fallback={<div className="lazy-placeholder" />}>
+          <section className="section offers-preview home-section--offers">
+            <div className="container">
+              {renderSectionHeader('offers', 'Limited time', 'Products On Offer', 'Monthly deals on health essentials, while stocks last.')}
+              <div className="products__grid products__grid--compact">
+                {spotlightOfferProducts.map((product) => renderProductCard(product, 'deals'))}
+              </div>
+              <div className="featured-products__cta">
+                <Link to="/offers" className="featured-products__link-cta">
+                  View All Offers
+                  <span aria-hidden="true">→</span>
+                </Link>
+              </div>
             </div>
-          ) : (
-            <div className="products__grid products__grid--compact">
-              {spotlightOfferProducts.map((product) => renderProductCard(product, 'deals'))}
-            </div>
-          )}
-          <div className="featured-products__cta">
-            <Link to="/offers" className="featured-products__link-cta">
-              View All Offers
-              <span aria-hidden="true">→</span>
-            </Link>
-          </div>
-        </div>
-      </section>
-      </LazySection>
+          </section>
+        </LazySection>
+      )}
 
-      {/* Featured Products - social proof via best sellers */}
+      {/* Curated homepage product selection */}
       <LazySection fallback={<div className="lazy-placeholder" />}>
       <section className="section featured-products home-section--featured">
         <div className="container">
-          {renderSectionHeader('top', 'Customer favourites', 'Top Rated Products', 'Highly rated by shoppers like you.')}
-          {featuredLoading && catalogLoading ? (
-            renderSkeletonGrid(5)
+          {renderSectionHeader('top', 'Selected for you', 'Top Rated Products', 'Explore our hand-picked health, wellness and personal care favourites.')}
+          {topRatedLoading ? (
+            <div className="product-carousel__track" aria-hidden="true">
+              {Array.from({ length: 8 }, (_, index) => renderSkeletonCard(`top-rated-${index}`))}
+            </div>
           ) : topRatedProducts.length === 0 ? (
             <div className="empty-state">
-              <p className="empty-state__message">No verified product ratings are available yet.</p>
+              <p className="empty-state__message">This selection is being updated. Please check back soon.</p>
             </div>
           ) : (
-            <div className="products__grid">
+            <ProductCarousel id="top-rated-products" label="top rated products">
               {topRatedProducts.map((product) => renderProductCard(product, 'featured'))}
-            </div>
+            </ProductCarousel>
           )}
           <div className="featured-products__cta">
             <Link to="/products?sort=rating" className="featured-products__link-cta">
@@ -1080,15 +1032,6 @@ function HomePage() {
           </div>
         </div>
       </section>
-
-      {toast && (
-        <div className="home-toast" role="status" aria-live="polite">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M20 6 9 17l-5-5" />
-          </svg>
-          <span>{toast}</span>
-        </div>
-      )}
 
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: productJsonLd }} />
     </div>

@@ -2,11 +2,17 @@ import { apiClient } from '../lib/apiClient'
 
 export type LabPriority = 'routine' | 'priority'
 export type LabPaymentStatus = 'pending' | 'paid'
-export type LabRequestStatus = 'awaiting_sample' | 'sample_collected' | 'processing' | 'result_ready' | 'completed' | 'cancelled'
+export type LabRequestStatus = 'awaiting_sample' | 'sample_collected' | 'samples_sent' | 'sample_received' | 'processing' | 'result_ready' | 'completed' | 'cancelled'
 export type LabChannel = 'walk_in' | 'collection'
 export type LabResultDeliveryMethod = 'digital' | 'physical_pickup'
 
+export interface BookableLaboratory {
+  id: number; name: string; partnerId: number; partnerName: string; county: string; price: number; turnaround: string
+  homeCollectionAvailable: boolean; physicalPickupAvailable: boolean
+}
+
 export interface LabTest {
+  laboratories?: BookableLaboratory[]
   id: number; reference: string; name: string; category: string; categoryLabel: string
   price: number; turnaround: string; sampleType: string; description: string; isActive: boolean; createdAt: string
 }
@@ -21,6 +27,10 @@ export interface LabResult {
 }
 
 export interface LabRequest {
+  collectionFee?: number; collectionPaid?: boolean
+  riderDispatchedAt?: string | null
+  samplesReceivedAt?: string | null
+  samplesSentAt?: string | null
   id: number; reference: string; test: number | null; testName: string; testCategory: string; testCategoryLabel: string
   testPrice: number; testTurnaround: string; testSampleType: string; patient: number | null; patientName: string
   patientPhone: string; patientEmail: string; status: LabRequestStatus; statusLabel: string
@@ -52,7 +62,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   blood: 'Blood', cardiac: 'Cardiac', infectious: 'Infectious', wellness: 'Wellness', metabolic: 'Metabolic',
 }
 const STATUS_LABELS: Record<LabRequestStatus, string> = {
-  awaiting_sample: 'Awaiting sample', sample_collected: 'Sample collected', processing: 'Processing',
+  awaiting_sample: 'Awaiting sample', sample_collected: 'Sample collected', samples_sent: 'Samples sent to lab', sample_received: 'Received at laboratory', processing: 'Processing',
   result_ready: 'Result ready', completed: 'Completed', cancelled: 'Cancelled',
 }
 const PAYMENT_LABELS: Record<LabPaymentStatus, string> = { pending: 'Pending', paid: 'Paid' }
@@ -81,7 +91,7 @@ function asNumber(value: unknown): number {
   return Number.isFinite(parsed) ? parsed : 0
 }
 
-function mapLabResult(raw: Record<string, unknown>): LabResult {
+export function mapLabResult(raw: Record<string, unknown>): LabResult {
   return {
     id: asNumber(raw.id), reference: String(raw.reference ?? ''), summary: String(raw.summary ?? ''),
     file: raw.download_url ? String(raw.download_url) : null, filename: String(raw.filename ?? ''),
@@ -106,10 +116,11 @@ function mapLabTest(raw: Record<string, unknown>): LabTest {
     categoryLabel: CATEGORY_LABELS[category] ?? category, price: asNumber(raw.price), turnaround: String(raw.turnaround ?? ''),
     sampleType: String(raw.sample_type ?? ''), description: String(raw.description ?? ''),
     isActive: Boolean(raw.is_active), createdAt: String(raw.created_at ?? ''),
+    laboratories: Array.isArray(raw.laboratories) ? raw.laboratories.map((item: Record<string, unknown>) => ({ id: asNumber(item.id), name: String(item.name ?? ''), partnerId: asNumber(item.partner_id), partnerName: String(item.partner_name ?? ''), county: String(item.county ?? ''), price: asNumber(item.price), turnaround: String(item.turnaround ?? ''), homeCollectionAvailable: Boolean(item.home_collection_available), physicalPickupAvailable: Boolean(item.physical_pickup_available) })) : [],
   }
 }
 
-function mapLabRequest(raw: Record<string, unknown>): LabRequest {
+export function mapLabRequest(raw: Record<string, unknown>): LabRequest {
   const status = String(raw.status ?? 'awaiting_sample') as LabRequestStatus
   const paymentStatus = String(raw.payment_status ?? 'pending') as LabPaymentStatus
   const priority = String(raw.priority ?? 'routine') as LabPriority
@@ -117,6 +128,10 @@ function mapLabRequest(raw: Record<string, unknown>): LabRequest {
   const resultDeliveryMethod = String(raw.result_delivery_method ?? 'digital') as LabResultDeliveryMethod
   const category = String(raw.test_category ?? '')
   return {
+    collectionFee: asNumber(raw.collection_fee), collectionPaid: Boolean(raw.collection_paid),
+    riderDispatchedAt: raw.rider_dispatched_at ? String(raw.rider_dispatched_at) : null,
+    samplesReceivedAt: raw.samples_received_at ? String(raw.samples_received_at) : null,
+    samplesSentAt: raw.samples_sent_at ? String(raw.samples_sent_at) : null,
     id: asNumber(raw.id), reference: String(raw.reference ?? ''), test: raw.test == null ? null : asNumber(raw.test),
     testName: String(raw.test_name ?? ''), testCategory: category, testCategoryLabel: CATEGORY_LABELS[category] ?? category,
     testPrice: asNumber(raw.test_price), testTurnaround: String(raw.test_turnaround ?? ''),
@@ -147,7 +162,16 @@ function mapLabRequest(raw: Record<string, unknown>): LabRequest {
 
 export async function fetchLabTests(): Promise<LabTest[]> {
   const response = await apiClient.get('/lab/tests/')
-  return listPayload(response.data).map((item) => mapLabTest(item as Record<string, unknown>))
+  return listPayload(response.data).map(item => {
+    const test = mapLabTest(item as Record<string, unknown>)
+    const cheapest = test.laboratories?.reduce((best, lab) => lab.price < best.price ? lab : best, test.laboratories[0])
+    return cheapest ? { ...test, price: cheapest.price, turnaround: cheapest.turnaround } : test
+  })
+}
+
+export async function fetchPartnerLabTests(): Promise<LabTest[]> {
+  const response = await apiClient.get('/lab/partner/test-catalogue/')
+  return listPayload(response.data).map(item => mapLabTest(item as Record<string, unknown>))
 }
 
 export async function fetchAdminLabTests(): Promise<LabTest[]> {
@@ -242,4 +266,19 @@ export async function downloadLabResultFile(result: LabResult): Promise<void> {
   anchor.click()
   anchor.remove()
   URL.revokeObjectURL(objectUrl)
+}
+
+export async function recordLabSamplesSent(id: number): Promise<LabRequest> {
+  const response = await apiClient.post(`/admin/lab/requests/${id}/samples-sent/`, {})
+  return mapLabRequest(unwrap<Record<string, unknown>>(response.data, {}))
+}
+
+export async function recordLabRiderDispatched(id: number): Promise<LabRequest> {
+  const response = await apiClient.post(`/admin/lab/requests/${id}/rider-dispatched/`)
+  return mapLabRequest(unwrap<Record<string, unknown>>(response.data, {}))
+}
+
+export async function recordLabSamplesReceived(id: number): Promise<LabRequest> {
+  const response = await apiClient.post(`/lab/partner/requests/${id}/received/`, {})
+  return mapLabRequest(unwrap<Record<string, unknown>>(response.data, {}))
 }

@@ -11,6 +11,7 @@ export type PayoutTaskType = 'Consultation' | 'Lab Result' | 'Lab Delivery' | 'P
 
 export interface AdminPayout {
   backendId?: number
+  createdById?: number
   id: string
   recipientId?: string
   recipientName: string
@@ -34,6 +35,7 @@ export interface AdminPayout {
   deductionAmount?: number
   providerTransactionId?: string
   auditLogs?: Array<{ id: number; actor_name?: string; action: string; from_status: string; to_status: string; reason: string; created_at: string }>
+  holdReason?: string
   retryCount?: number
 }
 

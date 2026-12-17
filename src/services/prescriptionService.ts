@@ -16,15 +16,19 @@ type UploadPayload = {
   notes?: string
   files: File[]
   botChallengeToken?: string
-  requestedItem?: {
-    name: string
-    productId?: number | null
-    variantId?: number | null
-    quantity?: number
-  }
+  requestedItems?: PrescriptionUploadItem[]
+}
+
+export type PrescriptionUploadItem = {
+  name: string
+  productId: number
+  variantId: number
+  selectedInventoryId?: number | null
+  quantity?: number
 }
 
 type ApiPrescriptionFile = {
+  id?: number
   file: string
   filename: string
 }
@@ -36,11 +40,19 @@ type ApiPrescriptionItem = {
   product_name?: string
   product_slug?: string
   product_image?: string | null
+  selected_branch?: string
+  selected_inventory_id?: number | null
   variant_id?: number | null
   variant_name?: string
   variant_sku?: string
   dose: string
   frequency: string
+  administration_route?: string
+  instructions?: string
+  is_refill?: boolean
+  refill_interval?: number | null
+  refill_unit?: 'days' | 'months'
+  next_refill_at?: string | null
   duration?: string
   quantity: number
   quantity_measurement?: string
@@ -54,11 +66,13 @@ type ApiPrescriptionAudit = {
 
 type ApiClarificationMessage = {
   id: number
+  sender?: number | null
   sender_role: 'patient' | 'pharmacist' | 'admin' | 'system'
   sender_name?: string
   sender_display?: string
   message: string
   created_at: string
+  attachments?: ApiPrescriptionFile[]
 }
 
 type ApiPrescription = {
@@ -83,12 +97,28 @@ type ApiPrescription = {
   audit_logs: ApiPrescriptionAudit[]
 }
 
+
+function expandMedicationLocations(variants: PharmacistCatalogVariant[]): PharmacistCatalogVariant[] {
+  return variants.flatMap<PharmacistCatalogVariant>((variant) => variant.locations?.length
+    ? variant.locations.map((location) => ({
+        ...variant,
+        selected_inventory_id: location.inventory_id,
+        branch_names: [location.branch_name],
+        available_quantity: location.available_quantity,
+      }))
+    : [{ ...variant, can_prescribe: false, can_select: false }])
+}
+
 export interface PharmacistCatalogVariant {
   id: number
   product_id: number
   product_name: string
   variant_name: string
   display_name: string
+  selected_branch?: string
+  selected_inventory_id?: number | null
+  locations?: Array<{ inventory_id: number; branch_name: string; available_quantity: number; batch_number: string }>
+  branch_names?: string[]
   brand_name: string
   sku: string
   price: string
@@ -205,10 +235,13 @@ function mapPrescription(record: ApiPrescription): PrescriptionRecord {
       productSlug: item.product_slug || '',
       productImage: item.product_image || null,
       variantId: item.variant_id ?? null,
+      selectedInventoryId: item.selected_inventory_id ?? null,
+      selectedBranch: item.selected_branch,
       variantName: item.variant_name || '',
       variantSku: item.variant_sku || '',
       dose: item.dose || '-',
       frequency: item.frequency || '-',
+      administrationRoute: item.administration_route || '', instructions: item.instructions || '', isRefill: item.is_refill, refillInterval: item.refill_interval, refillUnit: item.refill_unit, nextRefillAt: item.next_refill_at,
       duration: item.duration || '',
       qty: item.quantity ?? 0,
       quantityMeasurement: item.quantity_measurement || 'unit(s)',
@@ -219,11 +252,13 @@ function mapPrescription(record: ApiPrescription): PrescriptionRecord {
     clarificationMessage: record.clarification_message || '',
     clarificationMessages: (record.clarification_messages || []).map((entry) => ({
       id: entry.id,
+      senderId: entry.sender,
       senderRole: entry.sender_role,
       senderName: entry.sender_name || '',
       senderDisplay: entry.sender_display || entry.sender_name || 'Care team',
       message: entry.message,
       createdAt: entry.created_at,
+      attachments: (entry.attachments || []).filter((file) => file.file).map((file) => ({ id: file.id, url: file.file, name: file.filename })),
     })),
     audit: (record.audit_logs || []).map((entry) => ({
       time: entry.timestamp,
@@ -278,15 +313,16 @@ export const prescriptionService = {
     formData.append('patient_name', payload.patient)
     formData.append('doctor_name', payload.doctor || '')
     formData.append('notes', payload.notes || '')
-    if (payload.requestedItem?.name) {
-      formData.append('items_json', JSON.stringify([{
-        name: payload.requestedItem.name,
-        product_id: payload.requestedItem.productId ?? null,
-        variant_id: payload.requestedItem.variantId ?? null,
+    if (payload.requestedItems?.length) {
+      formData.append('items_json', JSON.stringify(payload.requestedItems.map((item) => ({
+        name: item.name,
+        product_id: item.productId,
+        variant_id: item.variantId,
+        selected_inventory_id: item.selectedInventoryId ?? null,
         dose: '',
         frequency: '',
-        quantity: payload.requestedItem.quantity ?? 1,
-      }]))
+        quantity: item.quantity ?? 1,
+      }))))
     }
     payload.files.forEach((file) => formData.append('files', file))
     appendBotPayload(formData, '', payload.botChallengeToken ?? '')
@@ -303,6 +339,17 @@ export const prescriptionService = {
         notes: payload.notes,
         files: payload.files.map((file) => file.name),
       })
+      if (payload.requestedItems?.length) {
+        nextRecords[0].items = payload.requestedItems.map((item) => ({
+          name: item.name,
+          productId: item.productId,
+          variantId: item.variantId,
+          selectedInventoryId: item.selectedInventoryId,
+          dose: '',
+          frequency: '',
+          qty: item.quantity ?? 1,
+        }))
+      }
       savePrescriptionRecords(nextRecords)
       return { data: nextRecords }
     }
@@ -320,6 +367,7 @@ export const prescriptionService = {
         variant_id: item.variantId ?? null,
         dose: item.dose,
         frequency: item.frequency,
+        administration_route: item.administrationRoute || '', instructions: item.instructions || '', is_refill: !!item.isRefill, refill_interval: item.refillInterval, refill_unit: item.refillUnit || 'days',
         duration: item.duration || '',
         quantity: item.qty,
         quantity_measurement: item.quantityMeasurement || 'unit(s)',
@@ -389,15 +437,22 @@ export const prescriptionService = {
     const response = await apiClient.patch(`/prescriptions/${backendId}/edit/`, formData)
     return { data: mapPrescription(response.data?.data ?? response.data) }
   },
-  resubmit: async (backendId: number, files: File[]) => {
+  resubmit: async (backendId: number, files: File[], message = '') => {
     const formData = new FormData()
     files.forEach((file) => formData.append('files', file))
+    if (message.trim()) formData.append('notes', message.trim())
     await apiClient.patch(`/prescriptions/${backendId}/resubmit/`, formData)
     return prescriptionService.list()
   },
   replyToClarification: async (backendId: number, message: string) => {
     await apiClient.post(`/prescriptions/${backendId}/clarification-replies/`, { message })
     return prescriptionService.list()
+  },
+  adminClarification: async (backendId: number, message: string) => {
+    const response = await apiClient.patch(`/prescriptions/${backendId}/update/`, {
+      status: 'clarification', dispatch_status: 'not_started', pharmacist_notes: message.trim(),
+    })
+    return { data: mapPrescription(response.data?.data ?? response.data) }
   },
   pharmacistAssign: async (backendId: number) => {
     await apiClient.post(`/pharmacist/prescriptions/${backendId}/assign/`)
@@ -410,9 +465,16 @@ export const prescriptionService = {
     items?: Array<{
       name: string
       product_id?: number | null
-      variant_id?: number | null
+      selected_branch?: string
+  selected_inventory_id?: number | null
+  variant_id?: number | null
       dose?: string
       frequency?: string
+      administration_route?: string
+      instructions?: string
+      is_refill?: boolean
+      refill_interval?: number | null
+      refill_unit?: 'days' | 'months'
       duration?: string
       quantity: number
       quantity_measurement?: string
@@ -424,7 +486,7 @@ export const prescriptionService = {
   searchCatalogVariants: async (query: string, limit = 500): Promise<PharmacistCatalogVariant[]> => {
     const res = await apiClient.get('/pharmacist/catalog/variants/', { params: { q: query, limit } })
     const payload = res.data?.data ?? res.data ?? {}
-    return Array.isArray(payload?.results) ? payload.results : []
+    return expandMedicationLocations(Array.isArray(payload?.results) ? payload.results : [])
   },
   addApprovedItemToCart: async (prescriptionId: string, itemId: number, quantity?: number) => {
     const prescription = await resolvePrescription(prescriptionId)

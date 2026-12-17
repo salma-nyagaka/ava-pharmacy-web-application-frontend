@@ -1,10 +1,12 @@
+import { orderPaymentReference } from '../../utils/orderPaymentReference'
+import { useAuth } from '../../context/AuthContext'
 import { recordDeliveryConfirmation, orderUpdateError, type DeliveryConfirmation } from '../../services/adminOrderService'
 import OrderStatusConfirmation from '../../components/OrderStatusConfirmation'
 import '../../styles/admin/RefundModal.css'
 import { formatPaymentMethod, formatStatus } from '../../utils/formatStatus'
 import Dialog from '../../components/Dialog/Dialog'
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useLocation, useParams } from 'react-router-dom'
 import {
   addAdminOrderNote,
   fetchAdminOrder,
@@ -34,11 +36,7 @@ const STATUS_LABELS: Record<string, string> = {
   refunded: 'Refunded',
 }
 
-const STATUS_ACTION_LABELS: Record<string, string> = {
-  processing: 'Process order',
-  shipped: 'Dispatch order',
-  delivered: 'Mark delivered',
-}
+
 
 function buildTrackingSteps(order: AdminOrder) {
   const currentIndex = STATUS_FLOW.indexOf((order.status === 'paid' ? 'pending' : order.status) as FlowStatus)
@@ -54,12 +52,7 @@ function buildTrackingSteps(order: AdminOrder) {
   })
 }
 
-function nextOrderStatus(order: AdminOrder) {
-  if (order.status === 'pending' || order.status === 'paid') return 'processing'
-  if (order.status === 'processing') return 'shipped'
-  if (order.status === 'shipped') return 'delivered'
-  return null
-}
+
 
 function buildTimelineEntries(order: AdminOrder) {
   if (order.events.length > 0) {
@@ -89,6 +82,13 @@ function getInitials(name: string) {
 }
 
 function OrderDetailsLivePage({ backTo = '/admin/orders' }: { backTo?: string }) {
+  const { user } = useAuth()
+  const location = useLocation()
+  const overviewReturnTo = (location.state as { overviewReturnTo?: unknown } | null)?.overviewReturnTo
+  const fromOverview = typeof overviewReturnTo === 'string' && /^\/admin\/dashboard(?:\?|$)/.test(overviewReturnTo)
+  const returnTo = fromOverview ? overviewReturnTo : backTo
+  const canRefund = user?.role === 'admin'
+  const canProcess = user?.role === 'pharmacist'
   const { id } = useParams<{ id: string }>()
   const [order, setOrder] = useState<AdminOrder | null>(null)
   const [loading, setLoading] = useState(true)
@@ -141,7 +141,7 @@ function OrderDetailsLivePage({ backTo = '/admin/orders' }: { backTo?: string })
   }
 
   const handleRefund = async () => {
-    if (!order) return
+    if (!canRefund || !order) return
     if (!actionNote.trim()) {
       setRefundReasonError(true)
       return
@@ -176,7 +176,7 @@ function OrderDetailsLivePage({ backTo = '/admin/orders' }: { backTo?: string })
   }
 
   const handlePaybillDecision = async (intent: PaymentIntent, status: 'succeeded' | 'failed') => {
-    if (!order) return
+    if (!order || !canRefund) return
     setIsSaving(true)
     setError('')
     try {
@@ -222,32 +222,34 @@ function OrderDetailsLivePage({ backTo = '/admin/orders' }: { backTo?: string })
     )
   }
 
+  const nextStatus = order.status === 'pending' || order.status === 'paid' ? 'processing' : order.status === 'processing' ? 'shipped' : order.status === 'shipped' ? 'delivered' : null
+  const nextAction = nextStatus === 'processing' ? 'Start processing' : nextStatus === 'shipped' ? 'Dispatch order' : 'Confirm delivery'
+  const { receipt, trackingId } = orderPaymentReference(order)
   const itemCount = order.items.reduce((sum, item) => sum + item.quantity, 0)
   const flowIndex = STATUS_FLOW.indexOf((order.status === 'paid' ? 'pending' : order.status) as FlowStatus)
   const isTerminal = order.status === 'cancelled' || order.status === 'refunded'
   const timelineEntries = buildTimelineEntries(order)
-  const upcomingStatus = nextOrderStatus(order)
   const customerName = order.customer_name || `${order.shipping_first_name} ${order.shipping_last_name}`.trim() || 'Guest customer'
   const customerEmail = order.customer_email || order.shipping_email || '-'
   const customerPhone = order.customer_phone || order.shipping_phone || '-'
 
   return (
     <div className="admin-page od-page staff-order-details">
-      <Link to={backTo} className="od-back-link">← Back to orders</Link>
+      <Link to={returnTo} className="od-back-link">{fromOverview ? 'Back to pharmacy overview' : 'Back to orders'}</Link>
       <div className="od-header">
         <div className="od-header__left">
           <div className="od-header__title">
             <h1>{order.order_number}</h1>
             <span className={`od-status-badge od-status-badge--${order.status}`}>{STATUS_LABELS[order.status] ?? order.status}</span>
           </div>
-          <p className="od-header__meta">Placed on {formatDate(order.created_at)}</p>
+          <p className="od-header__meta">{canProcess ? 'Review & manage order · ' : ''}Placed on {formatDate(order.created_at)}</p>
         </div>
         <div className="od-header__actions">
           <button className="btn btn--outline btn--sm" type="button" onClick={() => setShowInvoice(true)}>Download Invoice</button>
-          {!['cancelled', 'refunded', 'delivered'].includes(order.status) && (
+          {canRefund && !['cancelled', 'refunded', 'delivered'].includes(order.status) && (
             <button className="btn btn--outline btn--sm od-btn--cancel" type="button" onClick={() => setShowCancel(true)}>Cancel Order</button>
           )}
-          {order.payment_status === 'paid' && order.status !== 'refunded' && (
+          {canRefund && order.payment_status === 'paid' && order.status !== 'refunded' && (
             <button className="btn btn--primary btn--sm" type="button" onClick={() => setShowRefund(true)}>Record external refund</button>
           )}
         </div>
@@ -284,7 +286,7 @@ function OrderDetailsLivePage({ backTo = '/admin/orders' }: { backTo?: string })
               <p className="od-card__title">Order Items</p>
               <span className="od-card__meta">{itemCount} {itemCount === 1 ? 'unit' : 'units'} · {order.items.length} {order.items.length === 1 ? 'product' : 'products'}</span>
             </div>
-            <div className="od-items">
+            <div className="od-items od-items--scrollable" tabIndex={0} role="region" aria-label="Order items">
               {order.items.map((item) => (
                 <div key={item.id} className="od-item">
                   
@@ -303,12 +305,12 @@ function OrderDetailsLivePage({ backTo = '/admin/orders' }: { backTo?: string })
             </div>
           </div>
 
-          <details className="od-card od-disclosure">
+          <details className="od-card od-disclosure" open={canProcess}>
             <summary className="od-card__header">
               <p className="od-card__title">Fulfilment Activity</p>
               <span className="od-card__meta">{timelineEntries.length} updates</span>
             </summary>
-            <div className="od-activity-list">
+            <div className="od-activity-list" tabIndex={0} role="region" aria-label="Fulfilment activity updates">
               {timelineEntries.map((entry) => (
                 <div key={entry.id} className={`od-activity-item od-activity-item--${entry.tone}`}>
                   <div className="od-activity-item__copy">
@@ -328,12 +330,11 @@ function OrderDetailsLivePage({ backTo = '/admin/orders' }: { backTo?: string })
               <p className="od-card__title">Manage order</p>
             </div>
             <div className="od-actions-panel">
-              {!upcomingStatus && <p className="od-manage-state">No further fulfilment actions.</p>}
-              {upcomingStatus && (
-                <button className="btn btn--primary btn--sm od-actions-panel__primary" type="button" disabled={isSaving} onClick={() => { setError(''); setPendingStatus(upcomingStatus) }}>
-                  {STATUS_ACTION_LABELS[upcomingStatus]}
-                </button>
-              )}
+              {canProcess ? <>
+                <p className="od-manage-state">{isTerminal ? 'This order is closed. You can review its details and history.' : order.status === 'delivered' ? 'Delivery is complete. Review the order history below.' : order.payment_status !== 'paid' ? 'Waiting for confirmed payment. Fulfilment is available once payment is received.' : 'Check the items and delivery details, then move this order to its next stage.'}</p>
+                {nextStatus && !isTerminal && <button className="btn btn--primary" type="button" disabled={isSaving || order.payment_status !== 'paid'} onClick={() => setPendingStatus(nextStatus)}>{isSaving ? 'Saving…' : nextAction}</button>}
+                <p className="od-manage-hint">Refunds and payment approvals are handled by administrators.</p>
+              </> : <p className="od-manage-state">Pharmacists process and fulfil orders. Review payments, progress and staff notes here.</p>}
             </div>
             <div className="form-group od-note-form">
               <label htmlFor="admin-note">Add note</label>
@@ -377,7 +378,8 @@ function OrderDetailsLivePage({ backTo = '/admin/orders' }: { backTo?: string })
             <div className="od-detail-list">
               <div className="od-detail-row"><span>Method</span><strong>{formatPaymentMethod(order.payment_method)}</strong></div>
               <div className="od-detail-row"><span>Status</span><strong>{formatStatus(order.payment_status)}</strong></div>
-              <div className="od-detail-row"><span>Reference</span><strong>{order.payment_reference || '-'}</strong></div>
+              <div className="od-detail-row"><span>Payment reference</span><strong>{receipt || 'Not supplied by payment provider'}</strong></div>
+              {trackingId && <div className="od-detail-row"><span>Payment tracking ID</span><strong>{trackingId}</strong></div>}
               {order.payment_method === 'mpesa_paybill' && (
                 <>
                   <div className="od-detail-row"><span>Paybill</span><strong>{order.paybill_number || '-'}</strong></div>
@@ -387,7 +389,7 @@ function OrderDetailsLivePage({ backTo = '/admin/orders' }: { backTo?: string })
             </div>
           </div>
 
-          {pendingPaybillIntent && (
+          {canRefund && pendingPaybillIntent && (
             <div className="od-card">
               <div className="od-card__header">
                 <p className="od-card__title">Paybill Confirmation</p>
@@ -500,7 +502,7 @@ function OrderDetailsLivePage({ backTo = '/admin/orders' }: { backTo?: string })
         </div>
       )}
 
-      {showRefund && (
+      {canRefund && showRefund && (
         <div className="modal-overlay" onClick={() => { setShowRefund(false); setRefundReasonError(false) }}>
           <Dialog busy={isSaving} onClose={() => { setShowRefund(false); setRefundReasonError(false) }} className="modal refund-modal" role="dialog" aria-modal="true" aria-labelledby="refund-modal-title" onClick={(event) => event.stopPropagation()}>
             <div className="modal__header">

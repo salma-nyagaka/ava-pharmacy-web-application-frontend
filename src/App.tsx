@@ -1,3 +1,4 @@
+import PharmacistOrderPage from './pages/Pharmacist/PharmacistOrderPage'
 import PharmacistCredentialPanel from './pages/Admin/PharmacistCredentialPanel'
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { AuthProvider } from './context/AuthContext'
@@ -36,7 +37,6 @@ import OrderDetailsPage from './pages/Admin/OrderDetailsLivePage'
 import AdminOverview from './pages/Admin/AdminOverview'
 import Invoices from './pages/Admin/Invoices'
 import DealsManagement from './pages/Admin/DealsManagement'
-import LabTestManagement from './pages/Admin/LabTestManagement'
 import LabRequestManagement from './pages/Admin/LabRequestManagement'
 import LabPartnerManagement from './pages/Admin/LabPartnerManagement'
 import LabTechPortal from './pages/LabTech/LabTechPortal'
@@ -86,6 +86,7 @@ import BrandsPage from './pages/Brands/BrandsPage'
 import ConditionsPage from './pages/Conditions/ConditionsPage'
 import HealthServicesPage from './pages/HealthServices/HealthServicesPage'
 import FAQManagement from './pages/Admin/FAQManagement'
+import './styles/components/ChatMessageAlignment.css'
 
 
 function LegacyLabDashboardRedirect() {
@@ -106,7 +107,7 @@ function DoctorConsultationEntry() {
 function App() {
   return (
     <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-      {import.meta.env.VITE_QA_ENVIRONMENT_LABEL && <div role="status" style={{background:'#7c2d12',color:'white',padding:12,fontWeight:700,textAlign:'center'}}>SYNTHETIC QA — {import.meta.env.VITE_QA_ENVIRONMENT_LABEL}. No real patients, licences or payments.</div>}
+      {import.meta.env.VITE_QA_ENVIRONMENT_LABEL && <div role="status" style={{background:'#7c2d12',color:'white',padding:12,fontWeight:700,textAlign:'center'}}>SYNTHETIC QA, {import.meta.env.VITE_QA_ENVIRONMENT_LABEL}. No real patients, licences or payments.</div>}
       <AuthProvider>
         <SiteSettingsProvider>
           <CatalogProvider>
@@ -195,7 +196,7 @@ function App() {
             <Route path="compliance" element={<Navigate to="/" replace />} />
             <Route path="product-recalls" element={<Navigate to="/account" replace />} />
             <Route path="pharmacist/credentials" element={<RoleRoute allowedRoles={['pharmacist']}><main className="category-management review-forms"><PharmacistCredentialPanel /></main></RoleRoute>} />
-            <Route path="pharmacist/orders/:id" element={<RoleRoute allowedRoles={['pharmacist', 'admin']}><main className="category-management"><OrderDetailsPage backTo="/pharmacist/dashboard?view=orders" /></main></RoleRoute>} />
+            <Route path="pharmacist/orders/:id" element={<RoleRoute allowedRoles={['pharmacist', 'admin']}><PharmacistOrderPage /></RoleRoute>} />
             <Route path="pharmacist/dashboard" element={<RoleRoute allowedRoles={['pharmacist', 'admin']}><PharmacistDashboardPage /></RoleRoute>} />
             <Route path="lab/dashboard" element={<RoleRoute allowedRoles={['lab_partner', 'admin']}><LabDashboardPage /></RoleRoute>} />
             <Route path="ab/dashboard" element={<RoleRoute allowedRoles={['lab_partner', 'lab_technician', 'admin']}><LegacyLabDashboardRedirect /></RoleRoute>} />
@@ -225,7 +226,7 @@ function App() {
               <Route path="invoices" element={<Invoices />} />
               <Route path="deals" element={<DealsManagement />} />
               <Route path="payouts" element={<Navigate to="/admin/invoices?view=payouts" replace />} />
-              <Route path="lab-tests" element={<LabTestManagement />} />
+              <Route path="lab-tests" element={<Navigate to="/admin/lab-partners?view=network" replace />} />
               <Route path="lab-requests" element={<LabRequestManagement />} />
               <Route path="lab-partners" element={<LabPartnerManagement />} />
               <Route path="support" element={<SupportManagement />} />

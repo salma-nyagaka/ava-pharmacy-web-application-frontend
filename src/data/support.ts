@@ -3,6 +3,9 @@ export type SupportPriority = 'Low' | 'Medium' | 'High'
 export type SupportStatus = 'Open' | 'In Progress' | 'Resolved'
 
 export interface SupportNote {
+  id?: number
+  authorId?: number
+  createdAt?: string
   isInternal?: boolean
   time: string
   author: string
@@ -10,6 +13,7 @@ export interface SupportNote {
 }
 
 export interface SupportTicket {
+  customerId?: number
   backendId: number
   id: string
   customer: string

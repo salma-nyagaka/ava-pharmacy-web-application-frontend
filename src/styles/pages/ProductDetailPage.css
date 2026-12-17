@@ -756,3 +756,38 @@
   .pdp__title { font-size: 1.2rem; }
   .pdp__trust-badges { flex-direction: row; flex-wrap: wrap; gap: 10px; }
 }
+
+/* Keep the lower product sections in proportion with the compact details above. */
+.pdp .pdp__tabs,
+.pdp .pdp__reviews { margin-bottom: 24px; }
+.pdp .pdp__reviews h2,
+.pdp .pdp__related h2 { font-size: 1.125rem; margin-bottom: 14px; }
+.pdp .reviews-summary { padding: 16px; margin-bottom: 16px; border-radius: 10px; }
+.pdp .reviews-summary__score { gap: 6px; }
+.pdp .reviews-summary__number { font-size: 2rem; line-height: 1.2; }
+.pdp .reviews-summary__stars .star { width: 18px; height: 18px; }
+.pdp .reviews-summary__count { font-size: .8125rem; }
+.pdp .review { padding: 16px; border-radius: 10px; font-size: .875rem; }
+.pdp #write-review { margin-bottom: 12px; }
+.pdp .review__header { margin-bottom: 8px; }
+.pdp .review-rating { display: flex; gap: 2px; margin-bottom: 10px; }
+.pdp .review-rating__button { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 8px; border: 0; border-radius: 6px; background: transparent; cursor: pointer; }
+.pdp .review-rating__button svg { width: 20px; height: 20px; flex-shrink: 0; }
+.pdp .review-rating__button:hover { background: var(--color-background-light); }
+.pdp .review-rating__button:focus-visible,
+.pdp .review__input:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.pdp .review__input { display: block; box-sizing: border-box; width: 100%; min-height: 88px; padding: 10px 12px; margin-bottom: 12px; border: 1px solid var(--color-border); border-radius: 8px; font: inherit; line-height: 1.5; resize: vertical; }
+.pdp #write-review .btn { min-height: 40px; padding: 9px 16px; border-radius: 8px; font-size: .8125rem; }
+.pdp .reviews-list { gap: 12px; }
+.pdp .review__comment { margin: 0; font-size: .8125rem; line-height: 1.6; }
+.pdp .review__date { font-size: .75rem; }
+.pdp .related-products { gap: 16px; }
+.pdp .related-product { padding: 12px; border-radius: 10px; }
+.pdp .related-product img { max-height: 160px; object-fit: contain; margin-bottom: 10px; }
+.pdp .related-product h4 { font-size: .8125rem; }
+.pdp .related-product__price { font-size: .875rem; }
+@media (max-width: 768px) {
+  .pdp .review { padding: 12px; }
+  .pdp .review__input { font-size: 1rem; }
+  .pdp .review-rating__button { width: 44px; height: 44px; }
+}

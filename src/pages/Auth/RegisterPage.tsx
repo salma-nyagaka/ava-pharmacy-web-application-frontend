@@ -235,12 +235,12 @@ function RegisterPage() {
             </div>
             <div className="login-brand__stat-divider" />
             <div className="login-brand__stat">
-              <strong>200+</strong>
-              <span>Lab tests</span>
+              <strong>Lab</strong>
+              <span>Test booking</span>
             </div>
             <div className="login-brand__stat-divider" />
             <div className="login-brand__stat">
-              <strong>Help</strong>
+              <strong>Online</strong>
               <span>Support</span>
             </div>
           </div>

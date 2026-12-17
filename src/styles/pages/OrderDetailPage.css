@@ -494,3 +494,9 @@
 .customer-order-page .od-actions [role=alertdialog] .btn { margin: 6px 6px 0 0; }
 @media (max-width: 900px) { .customer-order-page .od-layout { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 560px) { .customer-order-page .od-card, .customer-order-page .od-track-card { padding: 14px; } }
+
+.customer-order-page .od-item { align-items:flex-start; padding:14px 16px; }
+.customer-order-page .od-item__info { min-width:0; flex:1; }
+.customer-order-page .od-item__price { margin:0; padding-top:2px; min-width:100px; text-align:right; }
+.customer-order-page .od-detail-row { display:grid; grid-template-columns:minmax(100px,.8fr) minmax(0,1.2fr); align-items:baseline; }
+.customer-order-page .od-detail-value { text-align:right; }

@@ -18,6 +18,8 @@ export interface AdminOrderNote {
 }
 
 export interface AdminReturnRequest {
+  product_photo?: string | null
+  receipt?: string | null
   id: number
   order_item: number | null
   request_type: string

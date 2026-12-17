@@ -936,3 +936,8 @@
 .co-summary__row--total span:last-child { font-size: 1.1rem; }
 @media (max-width: 900px) { .co-layout { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 560px) { .co-section, .co-summary { padding: 16px; } .co-form__row { grid-template-columns: minmax(0, 1fr); } .co-step { width: 90px; } .co-steps__track { width: 180px; left: calc(50% - 90px); } }
+
+.co-mpesa-logo { display:block; width:90px; height:auto; object-fit:contain; }
+.co-mpesa-logo--heading { width:96px; margin-left:auto; }
+.co-pm .co-pm__icon--mpesa { width:94px; height:42px; background:white; border-radius:6px; padding:4px; }
+.co-pm .co-pm__icon--mpesa .co-mpesa-logo { width:86px; max-height:36px; }

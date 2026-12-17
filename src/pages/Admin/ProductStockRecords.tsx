@@ -12,7 +12,8 @@ type StockRow = { id:number; product_id:number; product_name:string; sku:string;
 type StockData = { name:string; sku:string; total_quantity:number; records:StockRow[]; total_records?:number; page?:number; pages?:number; stats?:{total:number;units:number;products:number;stores:number} }
 const dateText = (value:string) => value ? new Date(value).toLocaleString('en-KE') : 'Not recorded'
 export default function ProductStockRecords({ productId }: { productId?:number }) {
-  const [,setParams] = useSearchParams()
+  const [params,setParams] = useSearchParams()
+  const attention = ['low','expired','expiring','out'].includes(params.get('attention')||'') ? params.get('attention')! : ''
   const [data,setData] = useState<StockData|null>(null)
   const [stores,setStores] = useState<{id:number;name:string}[]>([])
   const [loading,setLoading] = useState(true)
@@ -32,9 +33,9 @@ export default function ProductStockRecords({ productId }: { productId?:number }
   const [fieldErrors,setFieldErrors] = useState<Record<string,string>>({})
   const [form,setForm] = useState({store_id:'',batch_number:'',expiry_date:'',quantity:'',low_stock_threshold:'5',reason:''})
   const base = productId ? `/admin/products/${productId}/stock-records/` : '/admin/stock-records/'
-  const query = {page,search,store:storeFilter,requires_prescription:rx,status}
+  const query = {page,search,store:storeFilter,requires_prescription:rx,status,attention}
   const load = async () => setData(unwrap<StockData>(await apiClient.get(base,{params:query})))
-  useEffect(() => { setPage(1) },[search,storeFilter,rx,status,productId])
+  useEffect(() => { setPage(1) },[search,storeFilter,rx,status,productId,attention])
   useEffect(() => {
     const refresh=()=>{void adminProductService.listStores().then(setStores).catch(()=>setError('Unable to load stores.'))}
     refresh();window.addEventListener('ava:stores-updated',refresh)
@@ -47,7 +48,7 @@ export default function ProductStockRecords({ productId }: { productId?:number }
       void apiClient.get(base,{params:query}).then(response=>{if(!cancelled)setData(unwrap<StockData>(response))}).catch(()=>{if(!cancelled)setError('Unable to load stock records. Please retry.')}).finally(()=>{if(!cancelled)setLoading(false)})
     },150)
     return()=>{cancelled=true;window.clearTimeout(timer)}
-  },[productId,page,search,storeFilter,rx,status])
+  },[productId,page,search,storeFilter,rx,status,attention])
   useEffect(()=>{setShowForm(false);setExpanded(null);setData(null)},[productId])
   useEffect(()=>{
     if(!showForm||targetProduct)return
@@ -83,6 +84,7 @@ export default function ProductStockRecords({ productId }: { productId?:number }
   return <section className="stock-records">
     <div className="sr-heading"><div><h2>{productId?(data?.name||'Product stock'):'Stock by store & batch'}</h2><p>{productId?`${data?.sku||''} · ${data?.records.length||0} stock records · ${data?.total_quantity.toLocaleString()||0} units on hand`:'Each row is an individual stock record, with its store, batch and attribution.'}</p></div><div className="sr-actions"><button type="button" className="btn btn--primary btn--sm" disabled={loading} onClick={()=>open(null)}>Add stock</button>{productId&&<button type="button" className="btn btn--outline btn--sm" onClick={()=>setParams({view:'stock'})}>All stock records</button>}</div></div>
     {!productId&&<AdminKpiStats items={[{label:'Stock records',value:data?.stats?.total??'—'},{label:'Units on hand',value:data?.stats?.units??'—'},{label:'Products',value:data?.stats?.products??'—'},{label:'Stores',value:data?.stats?.stores??'—'}]} />}
+    {attention&&<div className="px-pending-banner" role="status"><span>{attention==='low'?'Stock at or below its threshold':attention==='expired'?'Expired batches with stock remaining':attention==='expiring'?'Batches expiring within 30 days':'Batches with no stock'}</span><button type="button" className="cm-clear-filter" onClick={()=>setParams(current=>{const next=new URLSearchParams(current);next.delete('attention');return next})}>Show all stock</button></div>}
     {!productId&&<div className="cm-toolbar"><input className="ps-search" type="search" aria-label="Search stock records" placeholder="Search product, SKU, store or batch…" value={search} onChange={event=>setSearch(event.target.value)} /><div className="sr-actions"><select className="cm-filter-select" aria-label="Filter by store" value={storeFilter} onChange={event=>setStoreFilter(event.target.value)}><option value="">All stores</option>{stores.map(store=><option key={store.id} value={store.id}>{store.name}</option>)}</select><select className="cm-filter-select" aria-label="Filter by prescription requirement" value={rx} onChange={event=>setRx(event.target.value)}><option value="">All prescription types</option><option value="true">Prescription required</option><option value="false">No prescription required</option></select><select className="cm-filter-select" aria-label="Filter stock status" value={status} onChange={event=>setStatus(event.target.value)}><option value="">All quantities</option><option value="in_stock">Above threshold</option><option value="low_stock">Low stock</option><option value="out_of_stock">Zero stock</option></select></div></div>}
     {error&&<p role="alert" className="sr-error">{error}<button onClick={()=>void load().then(()=>setError('')).catch(()=>setError('Unable to load stock records.'))}>Retry</button></p>}
     <div className="cm-panel"><div className="cm-table-wrap sr-table-scroll" role="region" aria-label="Stock records table, scroll horizontally for more columns" tabIndex={0}><table className="cm-table"><thead><tr>{!productId&&<th>Product / SKU</th>}<th>Strength</th><th>Pack size</th><th>Store</th><th>Batch</th><th>Expiry</th><th>Quantity</th><th>Threshold</th><th>Status</th><th>Added by</th><th>Date added</th><th>Actions</th></tr></thead><tbody>

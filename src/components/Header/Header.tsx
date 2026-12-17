@@ -1,3 +1,5 @@
+import NavbarNotifications from './NavbarNotifications'
+import { useHeaderPopover, HEADER_POPOVER_OPEN } from '../../hooks/useHeaderPopover'
 import BrandDirectory from '../BrandDirectory'
 import { STAFF_DASHBOARDS } from '../../utils/roleNavigation'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -25,9 +27,13 @@ function Header() {
 
   const isActive = (path: string) =>
     location.pathname === path || location.pathname.startsWith(path + '/')
-  const accountsRef = useRef<HTMLDivElement>(null)
+  const accountsMenu = useHeaderPopover()
+  const accountsRef = accountsMenu.ref
+  const isAccountsOpen = accountsMenu.open
+  const setIsAccountsOpen = accountsMenu.setOpen
+  const [pinnedMenu, setPinnedMenu] = useState<string | null>(null)
+  const headerRef = useRef<HTMLElement>(null)
   const [isMenuOpen, setIsMenuOpen] = useState(false)
-  const [isAccountsOpen, setIsAccountsOpen] = useState(false)
   const [isSearchOpen, setIsSearchOpen] = useState(false)
   const [activeMenu, setActiveMenu] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
@@ -38,19 +44,18 @@ function Header() {
   const toggleMenu = () => {
     setIsMenuOpen((prev) => !prev)
     if (isMenuOpen) {
+      setPinnedMenu(null)
       setActiveMenu(null)
     }
   }
   const toggleSearch = () => setIsSearchOpen(!isSearchOpen)
 
   useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (accountsRef.current && !accountsRef.current.contains(e.target as Node)) {
-        setIsAccountsOpen(false)
-      }
-    }
-    document.addEventListener('mousedown', handleClickOutside)
-    return () => document.removeEventListener('mousedown', handleClickOutside)
+    const closePrimary = () => { setActiveMenu(null); setPinnedMenu(null) }
+    const outside = (event: PointerEvent) => { if (!headerRef.current?.contains(event.target as Node)) closePrimary() }
+    window.addEventListener(HEADER_POPOVER_OPEN, closePrimary)
+    document.addEventListener('pointerdown', outside)
+    return () => { window.removeEventListener(HEADER_POPOVER_OPEN, closePrimary); document.removeEventListener('pointerdown', outside) }
   }, [])
 
   useEffect(() => {
@@ -61,6 +66,7 @@ function Header() {
 
   useEffect(() => {
     setIsAccountsOpen(false)
+    setPinnedMenu(null)
     setIsMenuOpen(false)
     setIsSearchOpen(false)
     setActiveMenu(null)
@@ -108,20 +114,20 @@ function Header() {
 
 
   const handleToggleMenu = (menuKey: string) => {
-    setActiveMenu((prev) => (prev === menuKey ? null : menuKey))
+    window.dispatchEvent(new CustomEvent(HEADER_POPOVER_OPEN, { detail: 'primary' }))
+    if (pinnedMenu === menuKey) { setPinnedMenu(null); setActiveMenu(null) }
+    else { setPinnedMenu(menuKey); setActiveMenu(menuKey) }
   }
 
   const openCategoryMenu = () => {
+    window.dispatchEvent(new CustomEvent(HEADER_POPOVER_OPEN, { detail: 'primary' }))
     setActiveCategory(defaultCategorySlug)
     setActiveMenu('category')
   }
 
   const toggleCategoryMenu = () => {
-    if (activeMenu === 'category') {
-      setActiveMenu(null)
-      return
-    }
-    openCategoryMenu()
+    setActiveCategory(defaultCategorySlug)
+    handleToggleMenu('category')
   }
 
   const buildSubcategoryPath = (categorySlug: string, subSlug: string) =>
@@ -151,12 +157,17 @@ function Header() {
   const itemsColumnOne = megaPanelItems.slice(0, itemsSplitIndex)
   const itemsColumnTwo = megaPanelItems.slice(itemsSplitIndex)
 
-  const closeActiveMenu = () => setActiveMenu(null)
+  const closeActiveMenu = () => { if (!pinnedMenu) setActiveMenu(null) }
+  const hoverPrimaryMenu = (key: string) => {
+    window.dispatchEvent(new CustomEvent(HEADER_POPOVER_OPEN, { detail: 'primary' }))
+    setActiveMenu(key)
+  }
 
   const dashboardPath = STAFF_DASHBOARDS[user?.role || '']
   const staffDashboard = dashboardPath ? { label: 'Dashboard', path: dashboardPath } : null
 
   const closeMenus = () => {
+    setPinnedMenu(null)
     setActiveMenu(null)
     setIsMenuOpen(false)
     setActiveCategory(defaultCategorySlug)
@@ -175,19 +186,26 @@ function Header() {
     const query = searchQuery.trim()
     navigate(query ? `/products?query=${encodeURIComponent(query)}` : '/products')
     setIsSearchOpen(false)
+    setPinnedMenu(null)
     setActiveMenu(null)
     setIsMenuOpen(false)
   }
 
   return (
-    <header onKeyDown={(event) => {
+    <header ref={headerRef} onKeyDown={(event) => {
       if (event.key === 'Escape') {
-        const selector = isAccountsOpen ? '.header__accounts > button' : isSearchOpen ? '.header__action-btn--search-mobile' : '.header__menu-toggle'
+        if ((event.target as HTMLElement).closest('.navbar-notifications')) return
+        const selector = isAccountsOpen ? '.header__accounts > button' : activeMenu ? '.header__nav-item--open > button' : isSearchOpen ? '.header__action-btn--search-mobile' : '.header__menu-toggle'
         event.currentTarget.querySelector<HTMLButtonElement>(selector)?.focus()
         setIsAccountsOpen(false)
+        setPinnedMenu(null)
         setIsMenuOpen(false)
         setIsSearchOpen(false)
         setActiveMenu(null)
+      }
+    }} onBlur={(event) => {
+      if (!event.currentTarget.contains(event.relatedTarget as Node)) {
+        setActiveMenu(null); setPinnedMenu(null)
       }
     }} className="header">
       {/* Top Bar */}
@@ -272,9 +290,12 @@ function Header() {
               {isLoggedIn ? (
                 <div
                   ref={accountsRef}
+                  onPointerEnter={accountsMenu.onPointerEnter}
+                  onPointerLeave={accountsMenu.onPointerLeave}
+                  onBlur={accountsMenu.onBlur}
                   className={`header__accounts ${isAccountsOpen ? 'header__accounts--open' : ''}`}
                 >
-                  <button aria-label="Account options" aria-expanded={isAccountsOpen} className="header__action-btn" type="button" onClick={() => setIsAccountsOpen(prev => !prev)}>
+                  <button ref={accountsMenu.triggerRef} aria-controls="header-account-panel" aria-label="Account options" aria-expanded={isAccountsOpen} className="header__action-btn" type="button" onClick={accountsMenu.toggle}>
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                       <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
                       <circle cx="12" cy="7" r="4"/>
@@ -294,7 +315,7 @@ function Header() {
                       <span className="header__action-text">{staffDashboard.label}</span>
                     </Link>
                   )}
-                  <div className="header__accounts-dropdown">
+                  <div id="header-account-panel" className="header__accounts-dropdown">
                     <nav className="had-links">
                       <Link to="/account" className="had-link">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -302,12 +323,6 @@ function Header() {
                           <circle cx="12" cy="7" r="4"/>
                         </svg>
                         Account
-                      </Link>
-                      <Link to="/account/notifications" className="had-link">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                          <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/>
-                        </svg>
-                        Notifications
                       </Link>
                       <Link to="/account/support" className="had-link">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -357,6 +372,8 @@ function Header() {
                 </Link>
               )}
 
+{isLoggedIn && <NavbarNotifications/>}
+
 <Link aria-label="Favourites" to="/account/favourites" className="header__action-btn header__action-btn--fav">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>
@@ -399,8 +416,8 @@ function Header() {
           <ul className="header__nav-list">
             <li
               className={`header__nav-item header__nav-item--mega ${activeMenu === 'category' ? 'header__nav-item--open' : ''}`}
-              onMouseEnter={openCategoryMenu}
-              onMouseLeave={closeActiveMenu}
+              onPointerEnter={event => { if (event.pointerType === 'mouse' && window.matchMedia('(hover: hover)').matches) openCategoryMenu() }}
+              onPointerLeave={closeActiveMenu}
             >
               <button
                 className="header__nav-button"
@@ -526,8 +543,8 @@ function Header() {
 
             <li
               className={`header__nav-item header__nav-item--conditions ${activeMenu === 'condition' ? 'header__nav-item--open' : ''}`}
-              onMouseEnter={() => setActiveMenu('condition')}
-              onMouseLeave={closeActiveMenu}
+              onPointerEnter={event => { if (event.pointerType === 'mouse' && window.matchMedia('(hover: hover)').matches) hoverPrimaryMenu('condition') }}
+              onPointerLeave={closeActiveMenu}
             >
               <button
                 className="header__nav-button"
@@ -557,8 +574,8 @@ function Header() {
 
             <li
               className={`header__nav-item header__nav-item--brands ${activeMenu === 'brands' ? 'header__nav-item--open' : ''}`}
-              onMouseEnter={() => setActiveMenu('brands')}
-              onMouseLeave={closeActiveMenu}
+              onPointerEnter={event => { if (event.pointerType === 'mouse' && window.matchMedia('(hover: hover)').matches) hoverPrimaryMenu('brands') }}
+              onPointerLeave={closeActiveMenu}
             >
               <button
                 className="header__nav-button"

@@ -10,16 +10,18 @@ import {
   LabRequestStatus,
   updateLabRequest,
   uploadLabResult,
-  verifyLabCollectionCode,
 } from '../../services/labService'
 import '../../styles/admin/shared/AdminEntityManagement.css'
 import '../../styles/portals/LabTechPortal.css'
+import '../../styles/portals/LabTechWorkspace.css'
 
 type Tab = 'overview' | 'queue' | 'mine'
 
 const STATUS_OPTIONS: Array<{ value: LabRequestStatus; label: string }> = [
   { value: 'awaiting_sample', label: 'Awaiting sample' },
   { value: 'sample_collected', label: 'Sample collected' },
+  { value: 'samples_sent', label: 'Samples sent to lab' },
+  { value: 'sample_received', label: 'Received at laboratory' },
   { value: 'processing', label: 'Processing' },
   { value: 'result_ready', label: 'Result ready' },
   { value: 'completed', label: 'Completed' },
@@ -45,6 +47,7 @@ export default function LabTechPortal() {
   const [requests, setRequests] = useState<LabRequest[]>([])
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [search, setSearch] = useState('')
+  const [page, setPage] = useState(1)
   const [status, setStatus] = useState<'all' | LabRequestStatus>('all')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -54,21 +57,20 @@ export default function LabTechPortal() {
   const [recommendation, setRecommendation] = useState('')
   const [abnormal, setAbnormal] = useState(false)
   const [resultFile, setResultFile] = useState<File | null>(null)
-  const [collectionCode, setCollectionCode] = useState('')
 
-  const loadRequests = useCallback(async () => {
-    setLoading(true)
-    setError('')
+  const loadRequests = useCallback(async (silent = false) => {
+    if (!silent) { setLoading(true); setError('') }
     try {
       setRequests(await fetchStaffLabRequests())
     } catch (requestError) {
-      setError(errorMessage(requestError))
+      if (!silent) setError(errorMessage(requestError))
     } finally {
-      setLoading(false)
+      if (!silent) setLoading(false)
     }
   }, [])
 
   useEffect(() => { void loadRequests() }, [loadRequests])
+  useEffect(() => { const timer = window.setInterval(() => { if (!saving && document.visibilityState === 'visible') void loadRequests(true) }, 15000); return () => window.clearInterval(timer) }, [loadRequests, saving])
 
   const selected = useMemo(
     () => requests.find((request) => request.id === selectedId) ?? null,
@@ -81,7 +83,6 @@ export default function LabTechPortal() {
     setRecommendation('')
     setAbnormal(false)
     setResultFile(null)
-    setCollectionCode('')
   }, [selectedId])
 
   const visibleRequests = useMemo(() => {
@@ -96,6 +97,13 @@ export default function LabTechPortal() {
         return new Date(a.scheduledAt ?? a.requestedAt).getTime() - new Date(b.scheduledAt ?? b.requestedAt).getTime()
       })
   }, [requests, search, status, tab, user?.id])
+
+  useEffect(() => { setPage(1) }, [search, status, tab])
+  const totalPages = Math.max(1, Math.ceil(visibleRequests.length / 15))
+  const currentPage = Math.min(page, totalPages)
+  const pageRequests = visibleRequests.slice((currentPage - 1) * 15, currentPage * 15)
+  const clearFilters = () => { setSearch(''); setStatus('all') }
+  const advanceLabel = (request: LabRequest) => request.status === 'awaiting_sample' ? 'Confirm sample' : request.status === 'sample_received' ? 'Start processing' : 'Complete request'
 
   const stats = useMemo(() => ({
     queue: requests.filter((item) => !['completed', 'cancelled'].includes(item.status)).length,
@@ -117,15 +125,10 @@ export default function LabTechPortal() {
     }
   }
 
-  const assignToMe = async (request: LabRequest) => {
-    if (!user) return
-    await saveUpdate(request, { assigned_technician: user.id })
-  }
-
   const advanceRequest = async (request: LabRequest) => {
     const nextStatus: Partial<Record<LabRequestStatus, LabRequestStatus>> = {
       awaiting_sample: 'sample_collected',
-      sample_collected: 'processing',
+      sample_received: 'processing',
       result_ready: 'completed',
     }
     const next = nextStatus[request.status]
@@ -138,7 +141,7 @@ export default function LabTechPortal() {
       return
     }
     if (selected.assignedTechnician !== user?.id || selected.status !== 'processing') {
-      setError('Assign this processing request to yourself before publishing its result.')
+      setError('Your lab partner administrator must assign this processing request to you before you can publish its result.')
       return
     }
     setSaving(true)
@@ -159,28 +162,10 @@ export default function LabTechPortal() {
     }
   }
 
-  const verifyCollection = async () => {
-    if (!selected || !collectionCode.trim()) {
-      setError('Enter the six-digit code shown by the patient.')
-      return
-    }
-    setSaving(true)
-    setError('')
-    try {
-      const updated = await verifyLabCollectionCode(selected.id, collectionCode.trim())
-      setRequests((current) => current.map((item) => item.id === updated.id ? updated : item))
-      setCollectionCode('')
-    } catch (requestError) {
-      setError(errorMessage(requestError))
-    } finally {
-      setSaving(false)
-    }
-  }
-
   const navItems = [
-    { id: 'overview', label: 'Overview', badge: stats.queue },
-    { id: 'queue', label: 'Partner queue', badge: stats.processing },
-    { id: 'mine', label: 'My work', badge: stats.mine },
+    { id: 'overview', label: 'Overview', badge: stats.queue, icon: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg> },
+    { id: 'queue', label: 'Partner queue', badge: stats.processing, icon: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg> },
+    { id: 'mine', label: 'My work', badge: stats.mine, icon: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="7" width="18" height="14" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m-7 7 2 2 4-4"/></svg> },
   ]
 
   return (
@@ -194,72 +179,80 @@ export default function LabTechPortal() {
       userMeta="Laboratory operations"
       accentColor="#0f766e"
     >
-      <div className="admin-entity-page">
+      <div className="admin-entity-page ltw-page">
         <header className="admin-entity-header">
           <div>
             <p className="admin-entity-eyebrow">Laboratory operations</p>
             <h1>{tab === 'mine' ? 'My assigned work' : tab === 'queue' ? 'Partner request queue' : 'Lab workflow'}</h1>
             <p>Receive home-collection samples, process assigned tests, and release results securely.</p>
           </div>
-          <button className="btn btn--outline" type="button" onClick={() => void loadRequests()} disabled={loading}>Refresh</button>
+          <button className="btn btn--outline" type="button" onClick={() => void loadRequests()} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh requests'}</button>
         </header>
 
         {error && <div className="admin-entity-alert admin-entity-alert--error" role="alert">{error}</div>}
 
         <section className="admin-entity-stats" aria-label="Lab request summary">
-          <article><strong>{stats.queue}</strong><span>Open queue</span></article>
-          <article><strong>{stats.mine}</strong><span>Assigned to me</span></article>
-          <article><strong>{stats.processing}</strong><span>Processing</span></article>
-          <article><strong>{stats.ready}</strong><span>Results ready</span></article>
+          {[
+            { label: 'Open queue', value: stats.queue, icon: 'M4 4h16v16H4z M8 9h8M8 13h8M8 17h4' },
+            { label: 'Assigned to me', value: stats.mine, icon: 'M20 21v-2a7 7 0 0 0-14 0v2 M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0' },
+            { label: 'Processing', value: stats.processing, icon: 'M9 3h6M10 3v7l-6 9h16l-6-9V3M8 15h8' },
+            { label: 'Results ready', value: stats.ready, icon: 'M9 12l2 2 4-4 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0' },
+          ].map(item => <article key={item.label}><div><span>{item.label}</span><strong>{loading ? '—' : item.value}</strong></div><span className="ltw-kpi-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75"><path d={item.icon}/></svg></span></article>)}
         </section>
 
         <section className="admin-entity-card">
+          <div className="ltw-list-heading"><div><h2>{tab === 'mine' ? 'My requests' : 'Laboratory requests'}</h2><p>Priority requests appear first. Open a request to review its details.</p></div><span role="status">{loading ? 'Loading…' : `${visibleRequests.length} requests`}</span></div>
           <div className="admin-entity-toolbar">
-            <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search patient, test or reference" aria-label="Search lab requests" />
+            <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search patient, test or reference" aria-label="Search lab requests" />
             <select value={status} onChange={(event) => setStatus(event.target.value as typeof status)} aria-label="Filter by status">
               <option value="all">All statuses</option>
               {STATUS_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
             </select>
+            {(search || status !== 'all') && <button type="button" className="ltw-clear" onClick={clearFilters}>Clear filters</button>}
           </div>
           {loading ? <p className="admin-entity-empty">Loading live laboratory requests…</p> : (
             <div className="admin-entity-table-wrap">
               <table className="admin-entity-table">
                 <thead><tr><th>Request</th><th>Patient</th><th>Fulfilment</th><th>Status</th><th>Technician</th><th>Actions</th></tr></thead>
                 <tbody>
-                  {visibleRequests.map((request) => (
+                  {pageRequests.map((request) => (
                     <tr key={request.id}>
-                      <td><strong>{request.reference}</strong><small>{request.testName}</small></td>
+                      <td><strong>{request.reference}</strong>{request.priority === 'priority' && <span className="ltw-priority">Priority</span>}<small>{request.testName}</small></td>
                       <td><strong>{request.patientName}</strong><small>{request.patientPhone}</small></td>
                       <td><strong>{request.channelLabel}</strong><small>{formatDate(request.scheduledAt)}</small></td>
                       <td><span className={`status-pill status-pill--${request.status}`}>{request.statusLabel}</span></td>
                       <td>{request.technicianName || 'Unassigned'}</td>
                       <td>
                         <div className="admin-entity-actions">
-                          <button type="button" onClick={() => setSelectedId(request.id)}>Open</button>
-                          {!request.assignedTechnician && <button type="button" disabled={saving} onClick={() => void assignToMe(request)}>Assign me</button>}
-                          {request.assignedTechnician === user?.id && ['awaiting_sample', 'sample_collected', 'result_ready'].includes(request.status) && !(request.channel === 'collection' && request.status === 'awaiting_sample') && (
-                            <button type="button" disabled={saving} onClick={() => void advanceRequest(request)}>Advance</button>
+                          <button type="button" onClick={() => setSelectedId(request.id)}>View request →</button>
+                          {request.assignedTechnician === user?.id && ['sample_received', 'result_ready'].includes(request.status) && !(request.channel === 'collection' && request.status === 'awaiting_sample') && (
+                            <button type="button" disabled={saving} onClick={() => void advanceRequest(request)}>{advanceLabel(request)}</button>
                           )}
                         </div>
                       </td>
                     </tr>
                   ))}
-                  {!visibleRequests.length && <tr><td colSpan={6} className="admin-entity-empty">No requests match this view.</td></tr>}
+                  {!visibleRequests.length && <tr><td colSpan={6} className="admin-entity-empty"><div className="ltw-empty"><span aria-hidden="true">◎</span><strong>{search || status !== 'all' ? 'No matching requests' : tab === 'mine' ? 'No requests assigned to you' : 'Your queue is clear'}</strong><p>{search || status !== 'all' ? 'Try a different search or clear your filters.' : tab === 'mine' ? 'Your lab partner administrator will assign requests to you.' : 'New laboratory requests will appear here when they are available.'}</p>{tab === 'mine' && !search && status === 'all' && <button type="button" onClick={() => setTab('queue')}>View partner queue</button>}</div></td></tr>}
                 </tbody>
               </table>
             </div>
           )}
+          {!loading && visibleRequests.length > 0 && <div className="ltw-pagination"><span>{(currentPage - 1) * 15 + 1}–{Math.min(currentPage * 15, visibleRequests.length)} of {visibleRequests.length} requests</span><div><button type="button" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>Previous</button><span>Page {currentPage} of {totalPages}</span><button type="button" disabled={currentPage === totalPages} onClick={() => setPage(currentPage + 1)}>Next</button></div></div>}
         </section>
       </div>
 
       {selected && (
-        <div className="admin-entity-drawer-backdrop" role="presentation" onMouseDown={() => setSelectedId(null)}>
-          <Dialog busy={saving} onClose={() => setSelectedId(null)} className="admin-entity-drawer" role="dialog" aria-modal="true" aria-label={`Lab request ${selected.reference}`} onMouseDown={(event) => event.stopPropagation()}>
+        <div className="admin-entity-drawer-backdrop ltw-backdrop" role="presentation" onMouseDown={() => setSelectedId(null)}>
+          <Dialog busy={saving} onClose={() => setSelectedId(null)} className="admin-entity-drawer ltw-drawer" role="dialog" aria-modal="true" aria-label={`Lab request ${selected.reference}`} onMouseDown={(event) => event.stopPropagation()}>
             <div className="admin-entity-drawer__header">
               <div><p>{selected.reference}</p><h2>{selected.testName}</h2></div>
               <button type="button" aria-label="Close" onClick={() => setSelectedId(null)}>×</button>
             </div>
             <div className="admin-entity-drawer__body">
+              {error && <div className="admin-entity-alert" role="alert">{error}</div>}
+              <div className="ltw-request-state"><span className={`status-pill status-pill--${selected.status}`}>{selected.statusLabel}</span><span>{selected.technicianName || 'Unassigned'}</span></div>
+              {selected.assignedTechnician === user?.id && ['sample_received', 'result_ready'].includes(selected.status) && !(selected.channel === 'collection' && selected.status === 'awaiting_sample') && <button className="btn btn--outline" type="button" disabled={saving} onClick={() => void advanceRequest(selected)}>{advanceLabel(selected)}</button>}
+              <div className="ltw-transfer-status"><strong>Sample delivery</strong><p>{selected.samplesReceivedAt ? `Received at laboratory · ${formatDate(selected.samplesReceivedAt)}` : selected.samplesSentAt ? `Sent to laboratory · ${formatDate(selected.samplesSentAt)}` : 'Awaiting sample dispatch by AVA'}</p></div>
               <h3>Patient and collection</h3>
               <dl className="admin-entity-details">
                 <div><dt>Patient</dt><dd>{selected.patientName} · {selected.patientPhone}</dd></div>
@@ -270,16 +263,7 @@ export default function LabTechPortal() {
                 <div><dt>Results</dt><dd>{selected.resultDeliveryLabel}{selected.resultPickupLocation ? ` · ${selected.resultPickupLocation}` : ''}</dd></div>
               </dl>
 
-              {!selected.assignedTechnician && <button className="btn btn--primary" type="button" disabled={saving} onClick={() => void assignToMe(selected)}>Assign request to me</button>}
-
-              {selected.channel === 'collection' && selected.status === 'awaiting_sample' && selected.assignedTechnician === user?.id && (
-                <section>
-                  <h3>Verify patient handoff</h3>
-                  <p>Ask the patient to generate the collection code in their Ava account. Confirm their identity in person, then enter the code before taking the sample.</p>
-                  <label className="admin-entity-field">Six-digit collection code<input inputMode="numeric" pattern="[0-9]{6}" maxLength={6} value={collectionCode} onChange={(event) => setCollectionCode(event.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="000000" /></label>
-                  <button className="btn btn--primary" type="button" disabled={saving || collectionCode.length !== 6} onClick={() => void verifyCollection()}>{saving ? 'Verifying…' : 'Verify and confirm sample collection'}</button>
-                </section>
-              )}
+              {selected.channel === 'collection' && selected.status === 'awaiting_sample' && <p>AVA admin coordinates rider dispatch and verifies the patient’s collection code. Your lab partner administrator assigns the laboratory technician.</p>}
 
               {selected.collectionVerifiedAt && <p><strong>Collection verified:</strong> {formatDate(selected.collectionVerifiedAt)} by {selected.collectionVerifiedByName}</p>}
 
@@ -305,6 +289,7 @@ export default function LabTechPortal() {
               )}
 
               <h3>Audit trail</h3>
+              {selected.auditLogs.length === 0 && <p>No activity recorded yet.</p>}
               <ol className="admin-entity-timeline">
                 {selected.auditLogs.map((log) => <li key={log.id}><strong>{log.action}</strong><small>{log.performedByName || 'System'} · {formatDate(log.timestamp)}</small></li>)}
               </ol>

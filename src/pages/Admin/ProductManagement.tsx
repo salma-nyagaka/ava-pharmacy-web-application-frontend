@@ -140,9 +140,9 @@ function ProductManagement({ embedded = false }: { embedded?: boolean }) {
   const [selectedCategory, setSelectedCategory] = useState('all')
   const [selectedSubcat, setSelectedSubcat] = useState('all')
   const [selectedConcern, setSelectedConcern] = useState('all')
-  const [productSortField, setProductSortField] = useState<ProductSortField>('created_at')
+  const [productSortField, setProductSortField] = useState<ProductSortField>('name')
   const [brandSortField, setBrandSortField] = useState<ProductBrandSortField>('created_at')
-  const [sortDirection, setSortDirection] = useState<SortDirection>('desc')
+  const [sortDirection, setSortDirection] = useState<SortDirection>('asc')
   const [currentPage, setCurrentPage] = useState(1)
   const [showAddModal, setShowAddModal] = useState(false)
   const productDialogRef = useRef<HTMLDivElement>(null)
@@ -1213,7 +1213,7 @@ function ProductManagement({ embedded = false }: { embedded?: boolean }) {
                         value={productSubcategoryId}
                         onChange={(v) => { setProductSubcategoryId(v !== '' ? Number(v) : ''); clearProductFieldError('subcategory') }}
                         options={subcategories.filter(s => !productCategoryId || s.category === productCategoryId).map((s) => ({ value: s.id, label: `${s.category_name} / ${s.name}` }))}
-                        placeholder={subcategories.length === 0 ? 'No subcategories — optional' : 'Select subcategory…'}
+                        placeholder={subcategories.length === 0 ? 'No subcategories, optional' : 'Select subcategory…'}
                         disabled={subcategories.length === 0}
                         emptyMessage="No subcategories found"
                       />

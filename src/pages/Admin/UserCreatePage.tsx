@@ -1,3 +1,4 @@
+import PharmacyBranchSelect from '../../components/PharmacyBranchSelect'
 import { FormEvent, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { logAdminAction } from '../../data/adminAudit'
@@ -150,7 +151,7 @@ function UserCreatePage() {
               </div>
               <div className="uc-field">
                 <label htmlFor="uc-address">Branch / Location <span className="uc-req">*</span></label>
-                <input id="uc-address" type="text" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Main Branch, Nairobi" />
+                <PharmacyBranchSelect id="uc-address" required value={address} onChange={(e) => setAddress(e.target.value)} />
               </div>
               <div className="uc-row">
                 <div className="uc-field">

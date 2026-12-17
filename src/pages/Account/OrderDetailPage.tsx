@@ -1,423 +1,117 @@
-import { formatStatus } from '../../utils/formatStatus'
-import { useEffect, useMemo, useState } from 'react'
+import { orderPaymentReference } from '../../utils/orderPaymentReference'
+import { useEffect, useRef, useState } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
-import { cancelOrder, fetchOrder } from '../../services/orderService'
+import { cancelOrder, fetchOrder, type Order } from '../../services/orderService'
+import { apiClient, resolveMediaUrl } from '../../lib/apiClient'
 import { cartService } from '../../services/cartService'
-import { STATUS_CFG, TRACK_STEPS, isPlacedApiOrder, mapApiOrder, type Order } from '../../data/ordersData'
-import '../../styles/pages/OrderDetailPage.css'
+import { STATUS_CFG, isPlacedApiOrder, mapApiOrder } from '../../data/ordersData'
+import { formatPaymentMethod, formatStatus } from '../../utils/formatStatus'
+import Dialog from '../../components/Dialog/Dialog'
+import ImageWithFallback from '../../components/ImageWithFallback/ImageWithFallback'
+import '../../styles/pages/CustomerOrderDetails.css'
 
-function downloadReceipt(order: Order) {
-  const formatPrice = (n: number) => `KSh ${n.toLocaleString()}`
-  const rows = order.productItems.map((item) => `
-    <tr>
-      <td>${item.name}</td>
-      <td style="text-align:center">${item.qty}</td>
-      <td style="text-align:right">${formatPrice(item.price)}</td>
-    </tr>`).join('')
+const money = (value: string | number) => `KSh ${Number(value).toLocaleString('en-KE', { minimumFractionDigits: 2 })}`
+const date = (value: string) => new Date(value).toLocaleString('en-KE', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+const stages = ['Order received', 'Payment confirmed', 'Preparing order', 'On the way', 'Delivered']
+const eventLabels: Record<string, string> = { order_created: 'Order received', checkout_finalized: 'Order placed', payment_succeeded: 'Payment confirmed', status_paid: 'Payment confirmed', status_processing: 'Your order is being prepared', status_shipped: 'Your order was dispatched', status_delivered: 'Your order was delivered', order_cancelled: 'Order cancelled', status_cancelled: 'Order cancelled', refunded: 'Refund recorded by an administrator' }
 
-  const html = `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <title>Receipt – ${order.id}</title>
-  <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: 'Segoe UI', Arial, sans-serif; background: #f8fafc; display: flex; justify-content: center; padding: 2rem 1rem; }
-    .receipt { background: #fff; width: 100%; max-width: 480px; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 24px rgba(0,0,0,0.1); }
-    .receipt__top { background: #e81750; color: #fff; padding: 1.5rem; text-align: center; }
-    .receipt__tagline { font-size: 0.75rem; opacity: 0.8; }
-    .receipt__body { padding: 1.5rem; }
-    .receipt__title { font-size: 1rem; font-weight: 800; color: #0f172a; margin-bottom: 0.2rem; }
-    .receipt__meta { font-size: 0.78rem; color: #94a3b8; margin-bottom: 1.25rem; }
-    .receipt__section { margin-bottom: 1.25rem; padding-bottom: 1.25rem; border-bottom: 1px dashed #e2e8f0; }
-    .receipt__section:last-child { border-bottom: none; margin-bottom: 0; padding-bottom: 0; }
-    .receipt__label { font-size: 0.65rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: #94a3b8; margin-bottom: 0.6rem; }
-    table { width: 100%; border-collapse: collapse; }
-    th { font-size: 0.7rem; font-weight: 700; text-transform: uppercase; color: #94a3b8; padding: 0 0 0.5rem; }
-    th:last-child, td:last-child { text-align: right; }
-    th:nth-child(2), td:nth-child(2) { text-align: center; }
-    td { font-size: 0.82rem; color: #334155; padding: 0.4rem 0; border-top: 1px solid #f1f5f9; }
-    .totals-row { display: flex; justify-content: space-between; font-size: 0.82rem; color: #475569; margin-bottom: 0.35rem; }
-    .totals-row--total { font-size: 1rem; font-weight: 800; color: #0f172a; margin-top: 0.5rem; padding-top: 0.5rem; border-top: 2px solid #0f172a; }
-    .info-row { display: flex; justify-content: space-between; font-size: 0.8rem; color: #475569; margin-bottom: 0.3rem; }
-    .info-row span:last-child { font-weight: 600; color: #0f172a; text-align: right; max-width: 60%; }
-    .status-badge { display: inline-block; font-size: 0.72rem; font-weight: 700; padding: 0.2rem 0.6rem; border-radius: 999px; background: ${STATUS_CFG[order.status].bg}; color: ${STATUS_CFG[order.status].color}; }
-    .receipt__footer { background: #f8fafc; padding: 1rem 1.5rem; text-align: center; font-size: 0.72rem; color: #94a3b8; }
-    @media print { body { background: #fff; padding: 0; } .receipt { box-shadow: none; border-radius: 0; max-width: 100%; } }
-  </style>
-</head>
-<body>
-  <div class="receipt">
-    <div class="receipt__top">
-      <p class="receipt__title">Avapharmacy</p>
-      <p class="receipt__tagline">Your health, our priority</p>
-    </div>
-    <div class="receipt__body">
-      <p class="receipt__title">Order Receipt</p>
-      <p class="receipt__meta">${order.id} · ${order.date}</p>
-
-      <div class="receipt__section">
-        <p class="receipt__label">Items</p>
-        <table>
-          <thead><tr><th>Product</th><th>Qty</th><th>Price</th></tr></thead>
-          <tbody>${rows}</tbody>
-        </table>
-      </div>
-
-      <div class="receipt__section">
-        <p class="receipt__label">Summary</p>
-        <div class="totals-row"><span>Subtotal</span><span>${formatPrice(order.subtotal)}</span></div>
-        <div class="totals-row"><span>Delivery</span><span>${order.shippingFee === 0 ? 'Free' : formatPrice(order.shippingFee)}</span></div>
-        <div class="totals-row totals-row--total"><span>Total</span><span>${formatPrice(order.total)}</span></div>
-      </div>
-
-      <div class="receipt__section">
-        <p class="receipt__label">Order Details</p>
-        <div class="info-row"><span>Status</span><span><span class="status-badge">${order.status}</span></span></div>
-        <div class="info-row"><span>Payment</span><span>${order.payment}</span></div>
-        <div class="info-row"><span>Payment status</span><span>${order.paymentStatus}</span></div>
-        <div class="info-row"><span>Delivery address</span><span>${order.address}</span></div>
-      </div>
-    </div>
-    <div class="receipt__footer">Thank you for shopping with Avapharmacy · avapharmacy.com</div>
-  </div>
-  <script>window.onload = () => window.print()</script>
-</body>
-</html>`
-
-  const win = window.open('', '_blank')
-  if (win) {
-    win.document.write(html)
-    win.document.close()
-  }
-}
-
-function canShowReceipt(order: Order) {
-  return order.payment.startsWith('M-Pesa') && ['Paid', 'Refunded'].includes(order.paymentStatus)
-}
-
-function OrderDetailPage() {
-  const { id } = useParams<{ id: string }>()
-  const navigate = useNavigate()
+export default function OrderDetailPage() {
+  const { id } = useParams<{ id: string }>(); const navigate = useNavigate()
   const [order, setOrder] = useState<Order | null>(null)
-  const [isLoading, setIsLoading] = useState(true)
-  const [error, setError] = useState('')
-  const [copied, setCopied] = useState(false)
-  const [confirmCancel, setConfirmCancel] = useState(false)
-  const [isCancelling, setIsCancelling] = useState(false)
-  const [isReordering, setIsReordering] = useState(false)
-
+  const [loading, setLoading] = useState(true); const [refreshing, setRefreshing] = useState(false)
+  const [error, setError] = useState(''); const [refreshError, setRefreshError] = useState('')
+  const [actionError, setActionError] = useState(''); const [lastUpdated, setLastUpdated] = useState<Date | null>(null)
+  const [confirmCancel, setConfirmCancel] = useState(false); const [cancelling, setCancelling] = useState(false)
+  const [downloading, setDownloading] = useState(false); const [reordering, setReordering] = useState(false)
+  const [copied, setCopied] = useState(false); const [attempt, setAttempt] = useState(0)
+  const refreshingRef = useRef(false); const mutationRef = useRef(false)
   useEffect(() => {
-    let isMounted = true
-    const numericId = Number(id)
-
-    if (!Number.isFinite(numericId) || numericId <= 0) {
-      setError('Order not found.')
-      setIsLoading(false)
-      return () => {
-        isMounted = false
-      }
-    }
-
-    const loadOrder = async () => {
-      setIsLoading(true)
-      setError('')
+    let active = true; let inFlight = false
+    setLoading(true); setOrder(null); setError(''); setActionError(''); setConfirmCancel(false)
+    const load = async (initial = false) => {
+      if (inFlight || mutationRef.current) return
+      if (!Number.isInteger(Number(id)) || Number(id) <= 0) { setError('Order not found.'); setLoading(false); return }
+      inFlight = true
       try {
-        const data = await fetchOrder(numericId)
-        if (!isMounted) return
-        if (!isPlacedApiOrder(data)) {
-          setOrder(null)
-          setError('Order not found.')
-          return
-        }
-        setOrder(mapApiOrder(data))
-      } catch {
-        if (!isMounted) return
-        setError('We could not load this order right now.')
-      } finally {
-        if (isMounted) setIsLoading(false)
-      }
+        const latest = await fetchOrder(Number(id))
+        if (!active) return
+        if (!isPlacedApiOrder(latest)) { setError('Order not found.'); setOrder(null); return }
+        setOrder(latest); setError(''); setRefreshError(''); setLastUpdated(new Date())
+      } catch { if (active) { if (initial) setError('We could not load this order. Please try again.'); else setRefreshError('Updates are temporarily delayed. We’ll retry automatically.') } }
+      finally { inFlight = false; if (active) setLoading(false) }
     }
-
-    void loadOrder()
-    return () => {
-      isMounted = false
-    }
-  }, [id])
-
-  const step = useMemo(() => (order ? STATUS_CFG[order.status].step : 0), [order])
-
-  const handleCopy = async () => {
-    if (!order?.paymentReference) return
-    try {
-      await navigator.clipboard.writeText(order.paymentReference)
-      setCopied(true)
-      window.setTimeout(() => setCopied(false), 2000)
-    } catch {
-      // silent
-    }
+    void load(true)
+    const onVisible = () => { if (document.visibilityState === 'visible') void load() }
+    const timer = window.setInterval(onVisible, 15000)
+    window.addEventListener('focus', onVisible); window.addEventListener('online', onVisible)
+    document.addEventListener('visibilitychange', onVisible)
+    return () => { active = false; window.clearInterval(timer); window.removeEventListener('focus', onVisible); window.removeEventListener('online', onVisible); document.removeEventListener('visibilitychange', onVisible) }
+  }, [id, attempt])
+  async function refresh() {
+    if (!order || refreshingRef.current || mutationRef.current) return
+    refreshingRef.current = true; setRefreshing(true)
+    try { setOrder(await fetchOrder(order.id)); setLastUpdated(new Date()); setRefreshError('') }
+    catch { setRefreshError('Unable to refresh right now. We’ll retry automatically.') }
+    finally { refreshingRef.current = false; setRefreshing(false) }
   }
-
-  const handleCancel = async () => {
-    if (!order?.canCancel) return
-    if (!confirmCancel) return
-
-    setIsCancelling(true)
-    try {
-      await cancelOrder(order.apiId)
-      const refreshed = await fetchOrder(order.apiId)
-      setOrder(mapApiOrder(refreshed))
-      setConfirmCancel(false)
-    } catch {
-      setError('Unable to cancel this order right now.')
-    } finally {
-      setIsCancelling(false)
-    }
+  async function download() {
+    if (!order || downloading) return
+    setDownloading(true); setActionError('')
+    try { const response = await apiClient.get(`/orders/${order.id}/invoice/`, { responseType: 'blob' }); const url = URL.createObjectURL(response.data); const a = document.createElement('a'); a.href = url; a.download = `invoice-${order.order_number}.pdf`; a.click(); window.setTimeout(() => URL.revokeObjectURL(url), 1000) }
+    catch { setActionError('Unable to download your invoice. Please try again.') }
+    finally { setDownloading(false) }
   }
-
-  const handleReorder = async () => {
-    if (!order || isReordering) return
-
-    const reorderableItems = order.productItems.filter((item) => item.productId)
-    if (reorderableItems.length === 0 || reorderableItems.length !== order.productItems.length) {
-      setError('These order items cannot be reordered automatically right now.')
-      return
-    }
-
-    setIsReordering(true)
-    setError('')
+  async function cancel() {
+    if (!order || cancelling) return
+    mutationRef.current = true; setCancelling(true); setActionError('')
+    try { await cancelOrder(order.id); setOrder(await fetchOrder(order.id)); setConfirmCancel(false); setLastUpdated(new Date()) }
+    catch { setActionError('Unable to cancel this order. Its status may have changed. Refresh and try again.') }
+    finally { mutationRef.current = false; setCancelling(false) }
+  }
+  async function reorder() {
+    if (!order || reordering) return
+    setReordering(true); setActionError('')
     try {
-      for (const item of reorderableItems) {
-        await cartService.add({
-          id: item.productId as number,
-          productId: item.productId as number,
-          variantId: item.variantId,
-          name: item.name,
-          brand: 'Reorder',
-          price: item.price,
-        }, item.qty)
-      }
+      if (order.items.some(item => !item.product_id || !item.variant?.id)) throw new Error('Some items are no longer available to reorder. Browse the catalogue for alternatives.')
+      for (const item of order.items) await cartService.add({ id: item.variant!.id, variantId: item.variant!.id, productId: item.product_id!, name: item.product_name, brand: '', price: Number(item.unit_price), image: item.variant?.image ?? undefined }, item.quantity)
       navigate('/cart')
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'We could not add these items to your cart right now.')
-    } finally {
-      setIsReordering(false)
-    }
+    } catch (e) { setActionError(e instanceof Error ? e.message : 'Unable to reorder these items.') }
+    finally { setReordering(false) }
   }
-
-  if (isLoading) {
-    return (
-      <div className="od-page customer-order-page">
-        <div className="od-not-found">
-          <h1>Loading order…</h1>
-          <p>Please wait while we fetch your order details.</p>
-        </div>
-      </div>
-    )
+  async function copy() {
+    if (!order) return
+    try { await navigator.clipboard.writeText(order.order_number); setCopied(true); window.setTimeout(() => setCopied(false), 2000) }
+    catch { setActionError('Unable to copy the order number. You can select and copy it manually.') }
   }
-
-  if (!order) {
-    return (
-      <div className="od-page customer-order-page">
-        <div className="od-not-found">
-          <div className="od-not-found__icon">📦</div>
-          <h1>Order not found</h1>
-          <p>{error || `We couldn't find an order with ID ${id}.`}</p>
-          <Link to="/account/orders" className="btn btn--primary">← Back to My Orders</Link>
-        </div>
-      </div>
-    )
-  }
-
-  const cfg = STATUS_CFG[order.status]
-  const formatPrice = (n: number) => `KSh ${n.toLocaleString()}`
-
-  return (
-    <div className="od-page customer-order-page">
-        <div className="od-breadcrumb">
-          <Link to="/account">Account</Link>
-          <span>›</span>
-          <Link to="/account/orders">My Orders</Link>
-          <span>›</span>
-          <span>{order.id}</span>
-        </div>
-
-        <div className="od-header">
-          <div>
-            <h1 className="od-header__title">Order {order.id}</h1>
-            <p className="od-header__meta">Placed {order.date}</p>
-          </div>
-          <span className="od-status-badge" style={{ color: cfg.color, background: cfg.bg, borderColor: cfg.color }}>
-            {cfg.emoji} {formatStatus(order.status)}
-          </span>
-        </div>
-
-        {error && (
-          <div className="od-banner od-banner--processing" style={{ marginBottom: '1rem' }}>
-            <span className="od-banner__icon">!</span>
-            <div className="od-banner__info">
-              <p className="od-banner__title">Action incomplete</p>
-              <p className="od-banner__sub">{error}</p>
-            </div>
-          </div>
-        )}
-
-        {order.status === 'In Transit' && (
-          <div className="od-banner od-banner--transit">
-            <span className="od-banner__icon">🚗</span>
-            <div className="od-banner__info">
-              <p className="od-banner__title">Your order is on its way</p>
-              {order.estimatedDelivery && <p className="od-banner__sub">Delivery window: {order.estimatedDelivery}</p>}
-            </div>
-          </div>
-        )}
-
-
-        {order.status === 'Confirmed' && (
-          <div className="od-banner od-banner--processing">
-            <span className="od-banner__icon">💳</span>
-            <div className="od-banner__info">
-              <p className="od-banner__title">Payment confirmed</p>
-              <p className="od-banner__sub">Your order is moving into fulfilment.</p>
-            </div>
-          </div>
-        )}
-        {order.status === 'Delivered' && (
-          <div className="od-banner od-banner--delivered">
-            <span className="od-banner__icon">✅</span>
-            <div className="od-banner__info">
-              <p className="od-banner__title">Order delivered successfully</p>
-              {order.deliveredDate && <p className="od-banner__sub">Delivered on {order.deliveredDate}</p>}
-            </div>
-          </div>
-        )}
-        {order.status === 'Cancelled' && (
-          <div className="od-banner od-banner--processing" style={{ background: 'linear-gradient(135deg, #b91c1c, #ef4444)' }}>
-            <span className="od-banner__icon">✕</span>
-            <div className="od-banner__info">
-              <p className="od-banner__title">Order cancelled</p>
-              <p className="od-banner__sub">This order is no longer active.</p>
-            </div>
-          </div>
-        )}
-        {order.status === 'Refunded' && (
-          <div className="od-banner od-banner--processing" style={{ background: 'linear-gradient(135deg, #475569, #64748b)' }}>
-            <span className="od-banner__icon">↺</span>
-            <div className="od-banner__info">
-              <p className="od-banner__title">Order refunded</p>
-              <p className="od-banner__sub">The payment for this order has been refunded.</p>
-            </div>
-          </div>
-        )}
-
-        {!['Cancelled', 'Refunded'].includes(order.status) && (
-          <div className="od-track-card">
-            <h2 className="od-section-title">Order Progress</h2>
-            <div className="od-track">
-              {TRACK_STEPS.map((label, index) => {
-                const isDone = index < step
-                const isActive = index === step && step < TRACK_STEPS.length
-                return (
-                  <div key={label} className="od-track__col">
-                    <div className="od-track__row">
-                      <div className={`od-track__node${isDone ? ' od-track__node--done' : ''}${isActive ? ' od-track__node--active' : ''}`}>
-                        {isDone
-                          ? <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M2 6l3 3 5-5"/></svg>
-                          : isActive ? <div className="od-track__pulse" /> : <span>{index + 1}</span>
-                        }
-                      </div>
-                      {index < TRACK_STEPS.length - 1 && <div className={`od-track__line${index < step ? ' od-track__line--done' : ''}`} />}
-                    </div>
-                    <p className={`od-track__label${isDone || isActive ? ' od-track__label--on' : ''}`}>{label}</p>
-                  </div>
-                )
-              })}
-            </div>
-          </div>
-        )}
-
-        <div className="od-layout">
-          <div className="od-left">
-            <div className="od-card">
-              <h2 className="od-section-title">Items ordered</h2>
-              <div className="od-items">
-                {order.productItems.map((item) => (
-                  <div key={`${item.name}-${item.qty}`} className="od-item">
-                    
-                    <div className="od-item__info">
-                      <p className="od-item__name">{item.name}</p>
-                      <p className="od-item__qty">Qty: {item.qty}</p>
-                    </div>
-                    <p className="od-item__price">{formatPrice(item.price)}</p>
-                  </div>
-                ))}
-              </div>
-              <div className="od-total">
-                <div className="od-total__row"><span>Subtotal</span><span>{formatPrice(order.subtotal)}</span></div>
-                <div className="od-total__row"><span>Delivery</span><span>{order.shippingFee === 0 ? 'Free' : formatPrice(order.shippingFee)}</span></div>
-                <div className="od-total__row od-total__row--grand"><span>Total paid</span><strong>{formatPrice(order.total)}</strong></div>
-              </div>
-            </div>
-
-            <div className="od-card od-card--soft">
-              <h2 className="od-section-title">Payment</h2>
-              <div className="od-detail-row"><span className="od-detail-label">Method</span><span className="od-detail-value">{order.payment}</span></div>
-              <div className="od-detail-row"><span className="od-detail-label">Payment status</span><span className="od-detail-value od-paid">{order.paymentStatus}</span></div>
-              {order.paymentReference && (
-                <div className="od-detail-row">
-                  <span className="od-detail-label">Reference</span>
-                  <span className="od-detail-value od-reference-value">{order.paymentReference}<button className="od-reference-copy" type="button" onClick={handleCopy}>{copied ? 'Copied' : 'Copy'}</button></span>
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div className="od-right">
-            <div className="od-card od-card--soft">
-              <h2 className="od-section-title">Delivery details</h2>
-              <div className="od-detail-row"><span className="od-detail-label">Address</span><span className="od-detail-value">{order.address}</span></div>
-              {order.estimatedDelivery && order.status !== 'Delivered' && (
-                <div className="od-detail-row"><span className="od-detail-label">Delivery window</span><span className="od-detail-value">{order.estimatedDelivery}</span></div>
-              )}
-              {order.deliveredDate && order.status === 'Delivered' && (
-                <div className="od-detail-row"><span className="od-detail-label">Delivered on</span><span className="od-detail-value od-paid">{order.deliveredDate}</span></div>
-              )}
-            </div>
-
-            <div className="od-card">
-              <h2 className="od-section-title">Order actions</h2>
-              <div className="od-actions">
-                {order.status === 'Delivered' && (
-                  <button className="btn btn--primary od-action-btn" type="button" onClick={() => void handleReorder()} disabled={isReordering}>
-                    {isReordering ? 'Adding items…' : 'Reorder items'}
-                  </button>
-                )}
-                {order.canCancel && (
-                  <button className="btn btn--outline od-action-btn" type="button" onClick={() => setConfirmCancel(true)} disabled={isCancelling}>
-                    {isCancelling ? 'Cancelling…' : 'Cancel order'}
-                  </button>
-                )}
-                {confirmCancel && order.canCancel && (
-                  <div role="alertdialog" aria-label="Confirm order cancellation">
-                    <p>Cancel order {order.id}?</p>
-                    <button className="btn btn--outline" type="button" onClick={() => setConfirmCancel(false)} disabled={isCancelling}>Keep order</button>
-                    <button className="btn btn--primary" type="button" onClick={() => void handleCancel()} disabled={isCancelling}>
-                      {isCancelling ? 'Cancelling…' : 'Confirm cancellation'}
-                    </button>
-                  </div>
-                )}
-                {canShowReceipt(order) && (
-                  <button className="btn btn--outline od-action-btn" type="button" onClick={() => downloadReceipt(order)}>
-                    Download receipt
-                  </button>
-                )}
-                <Link to="/help" className="btn btn--ghost od-action-btn">Get help</Link>
-              </div>
-            </div>
-          </div>
-        </div>
-    </div>
-  )
+  if (loading) return <div className="corder corder-empty" role="status"><h1>Loading your order…</h1><p>Fetching the latest delivery and payment details.</p></div>
+  if (!order) return <div className="corder corder-empty"><h1>Unable to display this order</h1><p role="alert">{error || 'Order not found.'}</p><button onClick={() => setAttempt(value => value + 1)} className="corder-btn">Try again</button><Link to="/account/orders">Back to my orders</Link></div>
+  const mapped = mapApiOrder(order); const cfg = STATUS_CFG[mapped.status]
+  const terminal = ['cancelled', 'refunded'].includes(order.status)
+  const step = cfg.step
+  const { receipt, trackingId } = orderPaymentReference(order)
+  const guidance: Record<string, string> = { Pending: 'We’ve received your order. Payment confirmation is needed before preparation begins.', Confirmed: 'Your payment is confirmed. The pharmacy will prepare your items next.', Processing: 'The pharmacy is checking and preparing your items for dispatch.', 'In Transit': 'Your order has been dispatched and is on its way to you.', Delivered: 'Your order has been delivered. Thank you for shopping with AVA Pharmacy.', Cancelled: 'This order has been cancelled and will not be dispatched.', Refunded: 'An administrator has recorded a refund for this order.' }
+  const events = (order.events ?? []).filter(event => eventLabels[event.event_type]).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
+  const name = `${order.shipping_first_name} ${order.shipping_last_name}`.trim()
+  return <div className="corder">
+    <nav className="corder-breadcrumb" aria-label="Breadcrumb"><Link to="/account">Account</Link><span>/</span><Link to="/account/orders">My orders</Link><span>/</span><span>{order.order_number}</span></nav>
+    <header className="corder-header"><div><p className="corder-eyebrow">ORDER DETAILS</p><h1>{order.order_number}<button onClick={() => void copy()} aria-label="Copy order number" className="corder-copy">{copied ? 'Copied' : 'Copy'}</button></h1><p>Placed {date(order.placed_at || order.created_at)}</p></div><button className="corder-btn" onClick={() => void download()} disabled={downloading}>{downloading ? 'Downloading…' : 'Download invoice (PDF)'}</button></header>
+    {(actionError || error) && <p role="alert" className="corder-alert">{actionError || error}</p>}
+    <section className="corder-progress corder-card" aria-labelledby="corder-progress-title">
+      <div className="corder-section-head"><div><span className="corder-badge" style={{ color: cfg.color, background: cfg.bg }}>{mapped.status}</span><h2 id="corder-progress-title">{cfg.desc}</h2><p>{guidance[mapped.status]}</p></div><button className="corder-btn corder-btn--small" onClick={() => void refresh()} disabled={refreshing || cancelling}>{refreshing ? 'Refreshing…' : 'Refresh status'}</button></div>
+      {!terminal && <ol className="corder-steps" aria-label="Order progress">{stages.map((label, index) => <li key={label} className={`${index < step || order.status === 'delivered' ? 'is-done' : ''} ${index === step ? 'is-current' : ''}`} aria-current={index === step ? 'step' : undefined}><span aria-hidden="true">{index < step || order.status === 'delivered' ? '✓' : index + 1}</span><strong>{label}</strong></li>)}</ol>}
+      <p className="corder-live" role="status">{refreshError || `Updates automatically every 15 seconds${lastUpdated ? `. Last checked ${lastUpdated.toLocaleTimeString('en-KE', { hour: '2-digit', minute: '2-digit' })}` : ''}.`}</p>
+    </section>
+    <div className="corder-grid"><div className="corder-main">
+      <section className="corder-card"><div className="corder-section-head"><h2>Items ordered</h2><span>{order.items.reduce((sum, item) => sum + item.quantity, 0)} units</span></div>
+        <ul className="corder-items">{order.items.map(item => <li key={item.id}><ImageWithFallback src={resolveMediaUrl(item.variant?.image) ?? undefined} alt={item.product_name}/><div><h3>{item.product_name}</h3><p>{money(item.unit_price)} each · Qty {item.quantity}</p>{item.product_id && <Link to={`/product/${item.product_id}${item.variant?.id ? `?variant=${item.variant.id}` : ''}`}>View product</Link>}</div><strong>{money(item.subtotal)}</strong></li>)}</ul>
+        <dl className="corder-totals"><div><dt>Subtotal</dt><dd>{money(order.subtotal)}</dd></div>{Number(order.discount_total) > 0 && <div><dt>Discount</dt><dd>-{money(order.discount_total)}</dd></div>}<div><dt>Delivery</dt><dd>{Number(order.shipping_fee) === 0 ? 'Free' : money(order.shipping_fee)}</dd></div><div className="corder-total"><dt>{order.payment_status === 'refunded' ? 'Order total (refunded)' : order.payment_status === 'paid' ? 'Total paid' : 'Order total'}</dt><dd>{money(order.total)}</dd></div></dl>
+      </section>
+      <section className="corder-card"><div className="corder-section-head"><h2>Order activity</h2><span>Latest first</span></div><ol className="corder-activity">{events.length ? events.map(event => <li key={event.id}><span aria-hidden="true"/><div><strong>{eventLabels[event.event_type]}</strong><time dateTime={event.created_at}>{date(event.created_at)}</time></div></li>) : <li><span aria-hidden="true"/><div><strong>Order received</strong><time dateTime={order.created_at}>{date(order.created_at)}</time></div></li>}</ol></section>
+    </div><aside className="corder-side">
+      <section className="corder-card"><h2>Delivery details</h2><p className="corder-recipient">{name}</p><p>{mapped.address}</p>{order.shipping_phone && <p>{order.shipping_phone}</p>}<dl className="corder-facts"><div><dt>Delivery method</dt><dd>{order.shipping_method?.name || formatStatus(order.delivery_method || 'delivery')}</dd></div>{order.shipping_method?.estimated_delivery_window && !terminal && order.status !== 'delivered' && <div><dt>Estimated delivery</dt><dd>{order.shipping_method.estimated_delivery_window}</dd></div>}</dl></section>
+      <section className="corder-card"><h2>Payment details</h2><dl className="corder-facts"><div><dt>Method</dt><dd>{formatPaymentMethod(order.payment_method)}</dd></div><div><dt>Status</dt><dd className={order.payment_status === 'paid' ? 'corder-paid' : ''}>{formatStatus(order.payment_status)}</dd></div><div><dt>Payment reference</dt><dd>{receipt || 'Not supplied by payment provider'}</dd></div>{trackingId && <div><dt>Payment tracking ID</dt><dd>{trackingId}</dd></div>}</dl>{order.payment_status === 'refunded' && <p className="corder-help">The refund has been recorded by an administrator.</p>}</section>
+      <section className="corder-card"><h2>Order actions</h2><div className="corder-actions">{order.status === 'delivered' && <button className="corder-btn corder-btn--primary" disabled={reordering} onClick={() => void reorder()}>{reordering ? 'Adding items…' : 'Reorder items'}</button>}{mapped.canCancel && <button className="corder-btn" disabled={cancelling} onClick={() => { setActionError(''); setConfirmCancel(true) }}>Cancel order</button>}<Link className="corder-btn" to="/account/orders">Back to my orders</Link><Link className="corder-help-link" to="/help">Get help with this order</Link></div>{mapped.canCancel && <p className="corder-help">You can cancel before the pharmacy starts preparing your order. Cancelling does not automatically issue a refund.</p>}</section>
+    </aside></div>
+    {confirmCancel && mapped.canCancel && <div className="corder-modal-overlay"><Dialog className="corder-modal" onClose={() => setConfirmCancel(false)} busy={cancelling} role="dialog" aria-modal="true" aria-labelledby="corder-cancel-title"><h2 id="corder-cancel-title">Cancel this order?</h2><p>Order {order.order_number} will no longer be prepared or dispatched. Any refund is handled separately by an administrator.</p>{actionError && <p role="alert">{actionError}</p>}<div><button className="corder-btn" onClick={() => setConfirmCancel(false)} disabled={cancelling}>Keep order</button><button className="corder-btn corder-btn--danger" onClick={() => void cancel()} disabled={cancelling}>{cancelling ? 'Cancelling…' : 'Confirm cancellation'}</button></div></Dialog></div>}
+  </div>
 }
-
-export default OrderDetailPage

@@ -38,6 +38,11 @@ function mapApiItem(item: Record<string, unknown>): CartItem {
   }
 }
 
+export const CART_ITEM_ADDED_EVENT = 'ava-cart-item-added'
+function confirmCartAddition(item: CartAddPayload, quantity: number) {
+  window.dispatchEvent(new CustomEvent(CART_ITEM_ADDED_EVENT, { detail: { ...item, quantity } }))
+}
+
 function dispatchCartEvent() {
   window.dispatchEvent(new Event('ava-cart-updated'))
 }
@@ -94,6 +99,7 @@ export const cartService = {
     if (!isAuthenticated()) {
       const updated = addItemToCart(nextItem, quantity)
       dispatchCartEvent()
+      confirmCartAddition(nextItem, quantity)
       return { data: updated }
     }
     try {
@@ -110,6 +116,8 @@ export const cartService = {
       const res = await apiClient.get('/cart/')
       const items: CartItem[] = ((res.data?.data?.items ?? res.data?.items ?? []) as Record<string, unknown>[]).map(mapApiItem)
       dispatchCartEvent()
+      const added = items.find(row => item.variantId ? row.variantId === item.variantId : row.productId === (item.productId ?? item.id))
+      confirmCartAddition({ ...nextItem, ...(added ? { name: added.name, image: added.image || item.image, price: added.price } : {}) }, quantity)
       return { data: items }
     } catch (error) {
       const data = isAxiosError(error) ? error.response?.data : undefined

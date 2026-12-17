@@ -596,3 +596,56 @@
     flex-wrap: wrap;
   }
 }
+
+/* Keep expanded patient requests compact and easy to scan. */
+.alt-card__header { padding:1rem; gap:.85rem; }
+.alt-card__body { padding:1rem; gap:1rem; }
+.alt-card__body .alt-track { padding:.5rem 0; }
+.alt-track__node { width:18px; height:18px; margin-bottom:.4rem; }
+.alt-track__step:not(:last-child)::after { top:8px; left:calc(50% + 9px); right:calc(-50% + 9px); height:1px; }
+.alt-track__step--active:not(:last-child)::after { background:var(--color-border); }
+.alt-track__dot { width:6px; height:6px; animation:none; }
+.alt-track__label { font-size:.65rem; font-weight:500; }
+.alt-card__body .alt-collection { background:#f8fafc; border:1px solid #e2e8f0; padding:1rem; border-radius:9px; gap:.65rem; }
+.alt-collection .alt-result__title { font-size:.9rem; }
+.alt-collection .alt-result__date { font-size:.72rem; line-height:1.6; }
+.alt-collection p { font-size:.8rem; line-height:1.6; margin:0; color:#475569; }
+.alt-collection .btn { min-height:36px; font-size:.75rem; padding:.5rem .8rem; box-shadow:none; }
+.alt-collection .btn:disabled { background:#e2e8f0; border-color:#e2e8f0; color:#64748b; opacity:1; cursor:not-allowed; }
+.alt-cancel-actions { order:10; display:flex; align-items:center; gap:.75rem; flex-wrap:wrap; padding-top:.75rem; border-top:1px solid #edf1f5; }
+.alt-cancel-actions p { margin:0; font-size:.8rem; }
+.alt-cancel-actions button { border:0; background:transparent; color:#be123c; padding:.3rem 0; font:inherit; font-size:.75rem; cursor:pointer; }
+.alt-cancel-actions button:last-child:not(:first-child) { color:#475569; }
+@media(max-width:600px) { .alt-track__step { min-width:95px; } }
+
+.alt-card__body .alt-no-result { padding:.75rem 1rem; gap:.65rem; border-radius:8px; }
+.alt-card__body .alt-no-result p { margin:0; font-size:.75rem; line-height:1.5; }
+.alt-card__body .alt-no-result svg { width:18px; height:18px; flex-shrink:0; }
+
+/* Booking summaries stay concise; payment controls live in expanded details. */
+.alt-page .alt-card { border:1px solid #e2e8f0; border-radius:10px; box-shadow:none; }
+.alt-page .alt-card__header { padding:1rem; gap:1rem; }
+.alt-page .alt-card__left { gap:.75rem; }
+.alt-page .alt-card__icon { width:36px; height:36px; border-radius:9px; }
+.alt-page .alt-card__icon svg { width:18px; height:18px; }
+.alt-page .alt-card__name { font-size:.88rem; }
+.alt-page .alt-card__category { font-size:.65rem; padding:.15rem .4rem; }
+.alt-page .alt-card__detail { margin:.3rem 0; font-size:.72rem; line-height:1.5; color:#64748b; }
+.alt-page .alt-card__price-row { margin:.4rem 0 0; display:flex; gap:.5rem; align-items:center; }
+.alt-page .alt-card__price { font-size:.82rem; }
+.alt-page .alt-card__payment { font-size:.7rem; }
+.alt-page .alt-card__status { font-size:.7rem; padding:.3rem .6rem; }
+.alt-page .alt-card__chevron { width:16px; height:16px; }
+.alt-page .alt-card__body { padding:1rem; gap:1rem; }
+.alt-card__body .lab-payment { margin:0; padding:1rem; border-radius:8px; background:#fafbfd; }
+.alt-card__body .lab-payment__eyebrow { font-size:.62rem; }
+.alt-card__body .lab-payment .lab-payment__heading h3 { font-size:.95rem; margin:.3rem 0 0; }
+.alt-card__body .lab-payment .lab-payment__description { margin:.6rem 0 0; font-size:.75rem; line-height:1.6; }
+.alt-card__body .lab-payment__amount { font-size:1.25rem; }
+.alt-card__body .lab-payment__form { margin-top:.85rem; gap:.4rem; }
+.alt-card__body .lab-payment__form label { font-size:.73rem; }
+.alt-card__body .lab-payment__form input { height:40px; padding:.6rem .75rem; font-size:.8rem; border-radius:7px; background:#fff; }
+.alt-card__body .lab-payment__form .lab-payment__submit { width:auto; justify-self:start; min-height:38px; margin-top:.4rem; padding:.55rem .85rem; font-size:.75rem; box-shadow:none; }
+.alt-card__body .lab-payment__form small { font-size:.7rem; }
+@media(max-width:600px) { .alt-page .alt-card__header { flex-wrap:wrap; } .alt-page .alt-card__right { margin-left:calc(36px + .75rem); } }
+.alt-track__step { min-width:82px; }

@@ -1,3 +1,4 @@
+import mpesaLogo from '../../assets/images/payments/mpesa.png'
 import { useCallback, useEffect, useMemo, useState, useRef } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { TurnstileChallenge } from '../../components/Security/TurnstileChallenge'
@@ -40,13 +41,7 @@ const matchesShippingMethod = (method: ShippingMethod, patterns: string[]) => {
   return patterns.some((pattern) => haystack.includes(pattern))
 }
 
-const MpesaIcon = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" width="22" height="22">
-    <rect x="2" y="5" width="20" height="14" rx="2"/>
-    <path d="M2 10h20"/>
-    <path d="M6 15h4"/>
-  </svg>
-)
+const MpesaIcon = () => <img src={mpesaLogo} alt="M-Pesa" className="co-mpesa-logo" />
 
 const CheckIcon = () => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" width="14" height="14">
@@ -367,6 +362,11 @@ function CheckoutPage() {
             return
           }
         }
+        const retryAt = (intent.payload?.status_sync as { next_allowed_at?: string } | undefined)?.next_allowed_at
+        if (retryAt && Date.parse(retryAt) > Date.now()) {
+          setPaymentNotice('M-Pesa confirmation is delayed. We’re checking automatically. Please do not pay again.')
+          return
+        }
         intent = await syncPaymentIntent(paymentIntent.id)
         if (!active) return
         setPaymentIntent(intent)
@@ -406,7 +406,7 @@ function CheckoutPage() {
       active = false
       window.clearInterval(intervalId)
     }
-  }, [draftOrder?.id, paymentIntent, paymentStatus])
+  }, [draftOrder?.id, paymentIntent?.id, paymentStatus])
 
   useEffect(() => {
     if (!draftOrder || paymentMethod !== 'mpesa' || mpesaFlow !== 'paybill' || paymentStatus !== 'waiting') return
@@ -428,17 +428,24 @@ function CheckoutPage() {
     }
     let active = true
     const loadAvailability = () => {
-      void fetchAvailability(checkoutItems.map((item) => item.id))
+      const variantIds = checkoutItems.map(item => item.variantId ?? item.id)
+      void fetchAvailability([], variantIds)
         .then((rows) => {
           if (!active) return
-          const byId = new Map(rows.map((row) => [row.product_id, row]))
-          const nextErrors = checkoutItems.flatMap((item) => {
-            const availability = byId.get(item.id)
-            if (!availability) return []
-            const posQty = availability.pos_quantity ?? 0
-            const effectiveQty = Math.max(availability.quantity ?? 0, posQty)
-            if (availability.is_available && effectiveQty >= item.quantity) return []
-            return [`${item.name} is no longer fully available.`]
+          const byId = new Map(rows.map((row) => [row.variant_id, row]))
+          const quantities = new Map<number, number>()
+          checkoutItems.forEach(item => {
+            const id = item.variantId ?? item.id
+            quantities.set(id, (quantities.get(id) ?? 0) + item.quantity)
+          })
+          const nextErrors = [...quantities].flatMap(([id, requested]) => {
+            const item = checkoutItems.find(item => (item.variantId ?? item.id) === id)!
+            const availability = byId.get(id)
+            if (!availability) return [`${item.name} is no longer available. Remove it from your cart to continue.`]
+            const quantity = availability.available_quantity ?? availability.quantity ?? 0
+            if (availability.is_available && quantity >= requested) return []
+            if (!availability.is_available || quantity === 0) return [`${item.name} is currently out of stock. Remove it from your cart to continue.`]
+            return [`${item.name}: only ${quantity} available, but your cart contains ${requested}. Reduce the quantity to continue.`]
           })
           setAvailabilityErrors(nextErrors)
         })
@@ -1287,6 +1294,7 @@ function CheckoutPage() {
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="18" height="18"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg>
                   </div>
                   <h2 className="co-section__title">Pay with M-Pesa</h2>
+                  <img src={mpesaLogo} alt="M-Pesa" className="co-mpesa-logo co-mpesa-logo--heading" />
                 </div>
 
                 <div className="co-payment-methods">
@@ -1295,7 +1303,7 @@ function CheckoutPage() {
                     <div className="co-pm__icon co-pm__icon--mpesa"><MpesaIcon /></div>
                     <div className="co-pm__text">
                       <strong>M-Pesa</strong>
-                      <span>{mpesaFlow === 'paybill' ? 'Choose STK Push or pay via paybill number' : 'Choose STK Push or pay via paybill number'}</span>
+                      <span>{mpesaFlow === 'paybill' ? 'Choose M-Pesa prompt or pay via paybill number' : 'Choose M-Pesa prompt or pay via paybill number'}</span>
                     </div>
                     <div className="co-pm__radio" />
                   </label>
@@ -1310,7 +1318,7 @@ function CheckoutPage() {
                     <label className={`co-mpesa-opt ${mpesaFlow === 'stk' ? 'co-mpesa-opt--active' : ''}`}>
                       <input type="radio" name="mpesa-flow" checked={mpesaFlow === 'stk'} onChange={() => setMpesaFlow('stk')} />
                       <div>
-                        <strong>STK Push</strong>
+                        <strong>M-Pesa prompt</strong>
                         <p>Send a payment prompt to your phone</p>
                       </div>
                     </label>
@@ -1334,9 +1342,9 @@ function CheckoutPage() {
 
                 {paymentMethod === 'mpesa' && mpesaFlow === 'stk' && (
                   <div className={`co-paybill-box co-paybill-box--${selectedMethodTone}`} aria-live="polite">
-                    <p className="co-paybill-box__label">M-Pesa STK Push</p>
+                    <p className="co-paybill-box__label">M-Pesa prompt</p>
                     <div className="co-paybill-box__rows">
-                      <div className="co-paybill-box__row"><span>Flow</span><strong>{paymentStatus === 'waiting' ? 'Waiting for confirmation on your phone' : paymentStatus === 'confirmed' ? 'Payment confirmed' : 'Initiate STK Push to send a prompt'}</strong></div>
+                      <div className="co-paybill-box__row"><span>Flow</span><strong>{paymentStatus === 'waiting' ? 'Waiting for confirmation on your phone' : paymentStatus === 'confirmed' ? 'Payment confirmed' : 'Send M-Pesa prompt to send a prompt'}</strong></div>
                       <div className="co-paybill-box__row"><span>Number</span><strong>{mpesaPhone || 'Enter M-Pesa number above'}</strong></div>
                       <div className="co-paybill-box__row"><span>Amount</span><strong>{fmt(total)}</strong></div>
                     </div>
@@ -1406,7 +1414,7 @@ function CheckoutPage() {
                 <div className="co-actions">
                   <button onClick={() => setCurrentStep(1)} className="btn btn--outline" type="button" disabled={isPaymentLocked}>Back</button>
                   {paymentMethod === 'mpesa' && mpesaFlow === 'stk' && (
-                    <button onClick={handleStkFromPaymentStep} className="btn btn--primary btn--lg" type="button" disabled={isSubmitting || isPaymentLocked || isPaymentRetryBlocked}>{isSubmitting ? 'Starting…' : 'Initiate STK Push'}</button>
+                    <button onClick={handleStkFromPaymentStep} className="btn btn--primary btn--lg" type="button" disabled={isSubmitting || isPaymentLocked || isPaymentRetryBlocked}>{isSubmitting ? 'Starting…' : 'Send M-Pesa prompt'}</button>
                   )}
                   {paymentMethod === 'mpesa' && mpesaFlow === 'paybill' && (
                     <button onClick={handlePaybillContinueToReview} className="btn btn--primary btn--lg" type="button" disabled={isSubmitting || isPaymentLocked || isPaymentRetryBlocked}>
@@ -1453,11 +1461,11 @@ function CheckoutPage() {
                       Payment
                     </h3>
                     <p className="co-review-block__text">
-                      {paymentMethod === 'mpesa' ? `M-Pesa ${mpesaFlow === 'paybill' ? 'Paybill' : 'STK Push'}` : 'Credit/Debit Card'}
+                      {paymentMethod === 'mpesa' ? `M-Pesa ${mpesaFlow === 'paybill' ? 'Paybill' : 'prompt'}` : 'Credit/Debit Card'}
                     </p>
                     {paymentMethod === 'mpesa' && mpesaFlow === 'stk' && (
                       <p className="co-review-block__meta">
-                        {mpesaPhone || 'No number provided'} · STK Push
+                        {mpesaPhone || 'No number provided'} · M-Pesa prompt
                       </p>
                     )}
                     {paymentMethod === 'mpesa' && mpesaFlow === 'paybill' && (
@@ -1575,7 +1583,7 @@ function CheckoutPage() {
                     <button className="btn btn--outline btn--lg" type="button" onClick={() => void handleInitiatePayment()} disabled={isSubmitting || (paymentMethod === 'mpesa' && isPaymentRetryBlocked)}>
                       {paymentMethod === 'card'
                         ? (isSubmitting ? 'Redirecting…' : 'Continue to Secure Card Payment')
-                        : (isSubmitting ? 'Starting…' : 'Initiate STK Push')}
+                        : (isSubmitting ? 'Starting…' : 'Send M-Pesa prompt')}
                     </button>
                   )}
                   <button

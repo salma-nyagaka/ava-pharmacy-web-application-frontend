@@ -1144,7 +1144,7 @@ function ProfessionalRegisterPage() {
               <h2 className="pr-step__title">Review &amp; submit</h2>
               <p className="pr-step__sub">Almost done_ agree to our terms and submit your application.</p>
             </div>
-            <div className="pr-fields">
+            <div className="pr-fields pr-review-fields">
               <div className="pr-summary-card">
                 <div className="pr-summary-row">
                   <span>Role</span><strong>{type === 'Lab Partner' ? 'Laboratory partner organisation' : type}</strong>
@@ -1188,7 +1188,7 @@ function ProfessionalRegisterPage() {
                 </div>
               </div>
 
-              <form onSubmit={handleSubmit}>
+              <form className="pr-submit-form" onSubmit={handleSubmit}>
                 <input
                   type="text"
                   name="website"
@@ -1199,6 +1199,7 @@ function ProfessionalRegisterPage() {
                   aria-hidden="true"
                   style={{ position: 'absolute', left: '-10000px', width: 1, height: 1, opacity: 0 }}
                 />
+                <div className="pr-submit-form__consent">
                 <label className={`pr-consent pr-consent--terms ${errors.terms ? 'pr-consent--err' : ''}`}>
                   <input
                     type="checkbox"
@@ -1214,7 +1215,8 @@ function ProfessionalRegisterPage() {
                   </span>
                 </label>
                 {errors.terms && <p className="pr-field__err">{errors.terms}</p>}
-                <TurnstileChallenge action="professional_register" onToken={setChallengeToken} resetKey={challengeResetKey} />
+                </div>
+                <TurnstileChallenge className="pr-submit-form__verification" action="professional_register" onToken={setChallengeToken} resetKey={challengeResetKey} />
                 {submitError && <p className="pr-submit-error">{submitError}</p>}
                 <button type="submit" className="pr-submit-btn" disabled={submitting || (challengeRequired && !challengeToken)}>
                   {submitting

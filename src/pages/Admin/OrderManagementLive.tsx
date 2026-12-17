@@ -1,3 +1,5 @@
+import ReturnEvidence from '../../components/ReturnEvidence'
+import { useAuth } from '../../context/AuthContext'
 import OrderManageModal from '../../components/OrderManageModal'
 import { recordDeliveryConfirmation, orderUpdateError, type DeliveryConfirmation } from '../../services/adminOrderService'
 import OrderStatusConfirmation from '../../components/OrderStatusConfirmation'
@@ -7,7 +9,7 @@ import { useAdminRecordStats } from '../../hooks/useAdminRecordStats'
 import { formatStatus, formatPaymentMethod } from '../../utils/formatStatus'
 import Dialog from '../../components/Dialog/Dialog'
 import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { addAdminOrderNote, listAdminOrders, refundAdminOrder, type AdminOrder, updateAdminOrder } from '../../services/adminOrderService'
 import '../../styles/admin/OrderManagement.css'
 import '../../styles/admin/shared/AdminEntityManagement.css'
@@ -26,11 +28,7 @@ const PAYMENT_STATUS_TABS = [
   { value: 'refunded', label: 'Refunded' },
 ] as const
 
-const ORDER_ACTION_LABELS: Record<string, string> = {
-  processing: 'Process',
-  shipped: 'Dispatch',
-  delivered: 'Deliver',
-}
+
 
 function compareCreatedAt(left?: string | null, right?: string | null): number {
   const leftTime = left ? new Date(left).getTime() : Number.NaN
@@ -43,14 +41,14 @@ function compareCreatedAt(left?: string | null, right?: string | null): number {
   return leftTime - rightTime
 }
 
-function nextOrderStatus(order: AdminOrder) {
-  if (order.status === 'pending' || order.status === 'paid') return 'processing'
-  if (order.status === 'processing') return 'shipped'
-  if (order.status === 'shipped') return 'delivered'
-  return null
-}
+
 
 function OrderManagementLive() {
+  const { user } = useAuth()
+  const [params, setParams] = useSearchParams()
+  const processingQueue = params.get('queue') === 'to_process'
+  const overdueOnly = params.get('overdue') === '1'
+  const canRefund = user?.role === 'admin'
   const [searchTerm, setSearchTerm] = useState('')
   const [selectedStatus, setSelectedStatus] = useState('all')
   const [paymentStatus, setPaymentStatus] = useState('all')
@@ -88,6 +86,8 @@ function OrderManagementLive() {
   const filteredOrders = useMemo(() => {
     const query = searchTerm.trim().toLowerCase()
     return orders.filter((order) => {
+      if (processingQueue && !['pending', 'paid', 'processing'].includes(order.status)) return false
+      if (overdueOnly && new Date(order.created_at).getTime() > Date.now() - 86400000) return false
       const returns = order.return_requests ?? []
       if (returnFilter === 'with_returns' && returns.length === 0) return false
       if (returnFilter === 'open_returns' && !returns.some(request => ['requested', 'approved', 'received'].includes(request.status))) return false
@@ -102,7 +102,7 @@ function OrderManagementLive() {
       ].join(' ').toLowerCase().includes(query)
       return matchesStatus && matchesQuery
     })
-  }, [orders, searchTerm, selectedStatus, paymentStatus, returnFilter])
+  }, [orders, searchTerm, selectedStatus, paymentStatus, returnFilter, processingQueue, overdueOnly])
 
   const sortedOrders = useMemo(() => {
     const items = [...filteredOrders]
@@ -123,7 +123,7 @@ function OrderManagementLive() {
 
   useEffect(() => {
     setCurrentPage(1)
-  }, [searchTerm, selectedStatus, paymentStatus, returnFilter, sortField, sortDirection])
+  }, [searchTerm, selectedStatus, paymentStatus, returnFilter, sortField, sortDirection, processingQueue, overdueOnly])
 
   const syncOrderInState = (updatedOrder: AdminOrder) => {
     setOrders((prev) => prev.map((order) => (order.id === updatedOrder.id ? updatedOrder : order)))
@@ -158,7 +158,7 @@ function OrderManagementLive() {
   }
 
   const confirmRefund = async () => {
-    if (!refundTarget) return
+    if (!refundTarget || !canRefund) return
     if (!refundNote.trim()) {
       setRefundReasonError(true)
       return
@@ -279,6 +279,7 @@ function OrderManagementLive() {
         ))}
       </div>
 
+      {(processingQueue || overdueOnly) && <div className="px-pending-banner" role="status"><span>{overdueOnly ? 'Orders awaiting a next step for over 24 hours.' : 'Showing pending, paid, and processing orders.'}</span><button type="button" className="cm-clear-filter" onClick={() => setParams(current => { const next = new URLSearchParams(current); next.delete('queue'); next.delete('overdue'); return next })}>Show all orders</button></div>}
       <div className="cm-toolbar">
         <div className="cm-search-box">
           <svg className="cm-search-box__icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
@@ -391,6 +392,7 @@ function OrderManagementLive() {
                               {request.requested_refund_amount && <p>Requested refund: {formatCurrency(request.requested_refund_amount)}</p>}
                               <small>{formatDate(request.created_at)}</small>
                               {request.resolution_notes && <p>Resolution: {request.resolution_notes}</p>}
+                              <ReturnEvidence productPhoto={request.product_photo} receipt={request.receipt}/>
                             </div>
                           ))}
                         </details>
@@ -400,22 +402,13 @@ function OrderManagementLive() {
                       <div className="action-buttons">
                         <button className="btn-sm btn--outline" type="button" onClick={() => openOrderModal(order)}>Manage</button>
                         <Link className="btn-sm btn--outline" to={`/admin/orders/${order.id}`}>View</Link>
-                        {nextOrderStatus(order) && (
-                          <button
-                            className="btn-sm btn--primary"
-                            type="button"
-                            disabled={actionLoading === order.id}
-                            onClick={() => { setError(''); setConfirmPending({ order, status: nextOrderStatus(order) as string, label: 'Confirm order status' }) }}
-                          >
-                            {ORDER_ACTION_LABELS[nextOrderStatus(order) as string]}
-                          </button>
-                        )}
+
                         {!['cancelled', 'refunded', 'delivered'].includes(order.status) && (
                           <button className="btn-sm btn--danger" type="button" disabled={actionLoading === order.id} onClick={() => setConfirmPending({ order, status: 'cancelled', label: 'Cancel Order' })}>
                             Cancel
                           </button>
                         )}
-                        {order.payment_status === 'paid' && order.status !== 'refunded' && (
+                        {canRefund && order.payment_status === 'paid' && order.status !== 'refunded' && (
                           <button className="btn-sm btn--outline" type="button" disabled={actionLoading === order.id} onClick={() => setRefundTarget(order)}>
                             Record external refund
                           </button>
@@ -468,7 +461,7 @@ function OrderManagementLive() {
 
       {confirmPending && <OrderStatusConfirmation orderNumber={confirmPending.order.order_number} status={formatStatus(confirmPending.status)} busy={actionLoading === confirmPending.order.id} error={error} onClose={() => setConfirmPending(null)} onConfirm={(delivery) => { void updateStatus(confirmPending.order, confirmPending.status, '', delivery).then(saved => { if (saved) setConfirmPending(null) }) }} />}
 
-      {refundTarget && (
+      {canRefund && refundTarget && (
         <div className="modal-overlay" onClick={() => { setRefundTarget(null); setRefundReasonError(false) }}>
           <Dialog onClose={() => { setRefundTarget(null); setRefundReasonError(false) }} className="modal refund-modal" role="dialog" aria-modal="true" aria-labelledby="refund-modal-title" onClick={(event) => event.stopPropagation()}>
             <div className="modal__header">

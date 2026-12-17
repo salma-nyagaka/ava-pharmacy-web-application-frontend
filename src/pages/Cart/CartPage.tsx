@@ -6,6 +6,7 @@ import { useSiteSettings } from '../../context/SiteSettingsContext'
 import { CartItem } from '../../data/cart'
 import { PrescriptionRecord } from '../../data/prescriptions'
 import { cartService } from '../../services/cartService'
+import { cartItemKey, createCartQuantityUpdater } from '../../services/cartQuantityUpdater'
 import { prescriptionService } from '../../services/prescriptionService'
 import '../../styles/pages/CartPage.css'
 
@@ -16,10 +17,11 @@ function CartPage() {
   const focusedPrescriptionId = searchParams.get('prescription')?.trim() || ''
   const [mergeWarning] = useState(() => sessionStorage.getItem('ava_cart_merge_warning') || '')
   const [cartItems, setCartItems] = useState<CartItem[]>([])
+  const [quantitiesPending, setQuantitiesPending] = useState(false)
   const [cartLoading, setCartLoading] = useState(true)
   const [cartError, setCartError] = useState('')
   const [itemErrors, setItemErrors] = useState<Record<string, string>>({})
-  const itemKey = (item: CartItem) => `${item.serverItemId ?? item.id}-${item.prescriptionId ?? 'direct'}`
+  const itemKey = cartItemKey
   const clearItemError = (item: CartItem) => setItemErrors(current => {
     const next = { ...current }; delete next[itemKey(item)]; return next
   })
@@ -27,16 +29,34 @@ function CartPage() {
     ...current, [itemKey(item)]: error instanceof Error ? error.message : 'Unable to update this product. Please try again.',
   }))
   const showCartError = (error: unknown) => setCartError(error instanceof Error ? error.message : 'Unable to update cart. Please try again.')
+  const [quantityUpdater] = useState(() => createCartQuantityUpdater({
+    update: (item, quantity) => cartService.updateQuantity(item.serverItemId ?? item.id, quantity, item.prescriptionId),
+    onChange: (items, pending) => { setCartItems(items); setQuantitiesPending(pending) },
+    onError: showItemError,
+  }))
   const [movedId, setMovedId] = useState<number | null>(null)
   const [prescriptions, setPrescriptions] = useState<PrescriptionRecord[]>([])
   const [addingPrescriptionItemId, setAddingPrescriptionItemId] = useState<number | null>(null)
   const [prescriptionCartMessage, setPrescriptionCartMessage] = useState('')
 
   useEffect(() => {
-    const refresh = () => { void cartService.list().then((r) => { setCartItems(r.data); setCartError('') }).catch(showCartError).finally(() => setCartLoading(false)) }
+    let active = true
+    let requestId = 0
+    const refresh = () => {
+      if (quantityUpdater.isPending) return
+      const currentRequest = ++requestId
+      const revision = quantityUpdater.revision
+      void cartService.list().then(response => {
+        if (!active || currentRequest !== requestId) return
+        quantityUpdater.replaceItems(response.data, revision)
+        setCartError('')
+      }).catch(error => { if (active && currentRequest === requestId) showCartError(error) })
+        .finally(() => { if (active) setCartLoading(false) })
+    }
     refresh()
-    return cartService.subscribe(refresh)
-  }, [])
+    const unsubscribe = cartService.subscribe(refresh)
+    return () => { active = false; unsubscribe() }
+  }, [quantityUpdater])
 
   useEffect(() => {
     if (!isLoggedIn) {
@@ -83,14 +103,16 @@ function CartPage() {
 
   const fmt = (n: number) => `KSh ${n.toLocaleString()}`
 
-  const changeQty = (item: CartItem, next: number) =>
-    void cartService.updateQuantity(item.serverItemId ?? item.id, next, item.prescriptionId).then((r) => { setCartItems(r.data); clearItemError(item) }).catch(error => showItemError(item, error))
+  const changeQty = (item: CartItem, delta: number) => {
+    clearItemError(item)
+    quantityUpdater.change(item, delta)
+  }
 
   const removeItem = (item: CartItem) =>
-    void cartService.remove(item.serverItemId ?? item.id, item.prescriptionId).then((r) => { setCartItems(r.data); clearItemError(item) }).catch(error => showItemError(item, error))
+    void cartService.remove(item.serverItemId ?? item.id, item.prescriptionId).then((r) => { quantityUpdater.replaceItems(r.data); clearItemError(item) }).catch(error => showItemError(item, error))
 
   const moveToWishlist = (item: CartItem) => {
-    void cartService.moveToWishlist(item).then((r) => { setCartItems(r.data); clearItemError(item); setMovedId(item.id) }).catch(error => showItemError(item, error))
+    void cartService.moveToWishlist(item).then((r) => { quantityUpdater.replaceItems(r.data); clearItemError(item); setMovedId(item.id) }).catch(error => showItemError(item, error))
     window.setTimeout(() => setMovedId(null), 1500)
   }
 
@@ -101,7 +123,7 @@ function CartPage() {
     try {
       await prescriptionService.addApprovedItemToCart(rx.id, itemId, quantity)
       const cart = await cartService.list()
-      setCartItems(cart.data)
+      quantityUpdater.replaceItems(cart.data)
       setPrescriptionCartMessage('Prescription item added to cart.')
     } catch (error) {
       setPrescriptionCartMessage(error instanceof Error ? error.message : 'Unable to add prescription item to cart.')
@@ -252,11 +274,11 @@ function CartPage() {
                   </div>
 
                   <div className="cart-item__qty" aria-describedby={itemErrors[itemKey(item)] ? `cart-item-error-${itemKey(item)}` : undefined}>
-                    <button type="button" className="cart-item__qty-btn" onClick={() => changeQty(item, item.quantity - 1)} aria-label="Decrease">
+                    <button type="button" className="cart-item__qty-btn" onClick={() => changeQty(item, -1)} disabled={item.quantity <= 1} aria-label="Decrease">
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" width="13" height="13"><line x1="5" y1="12" x2="19" y2="12"/></svg>
                     </button>
-                    <span className="cart-item__qty-val">{item.quantity}</span>
-                    <button type="button" className="cart-item__qty-btn" onClick={() => changeQty(item, item.quantity + 1)} aria-label="Increase">
+                    <span className="cart-item__qty-val" aria-live="polite" aria-atomic="true">{item.quantity}</span>
+                    <button type="button" className="cart-item__qty-btn" onClick={() => changeQty(item, 1)} aria-label="Increase">
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" width="13" height="13"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
                     </button>
                   </div>
@@ -268,6 +290,7 @@ function CartPage() {
                         className={`cart-item__move ${movedId === item.id ? 'cart-item__move--done' : ''}`}
                         type="button"
                         onClick={() => moveToWishlist(item)}
+                        disabled={quantityUpdater.isUpdating(item)}
                         aria-label={movedId === item.id ? 'Moved to favourites' : 'Move to favourites'}
                         title={movedId === item.id ? 'Moved to favourites' : 'Move to favourites'}
                       >
@@ -275,7 +298,7 @@ function CartPage() {
                           <path d="M20.84 4.61c-1.54-1.67-4.06-1.82-5.77-.35L12 7.06l-3.07-2.8c-1.71-1.47-4.23-1.32-5.77.35-1.72 1.86-1.61 4.79.24 6.65l8.6 8.6 8.6-8.6c1.85-1.86 1.96-4.79.24-6.65z" />
                         </svg>
                       </button>
-                      <button className="cart-item__remove" type="button" onClick={() => removeItem(item)} aria-label="Remove">
+                      <button className="cart-item__remove" type="button" onClick={() => removeItem(item)} disabled={quantityUpdater.isUpdating(item)} aria-label="Remove">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="15" height="15">
                           <polyline points="3 6 5 6 21 6"/>
                           <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
@@ -323,7 +346,9 @@ function CartPage() {
                 </div>
               </div>}
 
-              {isLoggedIn && visibleCartItems.length > 0 ? (
+              {quantitiesPending ? (
+                <button className="btn btn--primary btn--lg cart-summary__cta" type="button" disabled aria-live="polite">Updating cart…</button>
+              ) : isLoggedIn && visibleCartItems.length > 0 ? (
                 <Link
                   to={focusedPrescriptionId ? `/checkout?prescription=${encodeURIComponent(focusedPrescriptionId)}` : '/checkout'}
                   className="btn btn--primary btn--lg cart-summary__cta"

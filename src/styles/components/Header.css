@@ -1315,3 +1315,15 @@
 /* The enclosing pill provides the search field's visible focus indicator. */
 .header__search .header__search-input:focus-visible { outline: none; box-shadow: none; }
 .header__search-btn { flex-shrink: 0; }
+
+.header__action-btn--notifications.header__action-btn--active { color:var(--color-primary); background:#fff1f5; }
+.header__notification-badge { width:auto; min-width:18px; padding-inline:3px; }
+@media(max-width:480px) {
+  .header__notification-badge { min-width:16px; }
+  .header__actions:has(.header__action-btn--notifications) { gap:0; }
+  .header__actions:has(.header__action-btn--notifications) .header__action-btn { padding-inline:5px; }
+}
+
+/* Bridge the gap so hover menus stay open while moving from trigger to panel. */
+.header__accounts::after { content:''; position:absolute; top:100%; right:0; width:292px; height:10px; pointer-events:none; }
+.header__accounts--open::after { pointer-events:auto; }

@@ -158,15 +158,18 @@ function ProductDetailPage() {
     }
   }, [parsedId])
 
+  const requestedVariantId = Number(searchParams.get('variant')) || parsedId
   const selectedVariant = useMemo(() => {
     if (!product?.variants?.length) return null
     return (
-      product.variants.find((variant) => variant.id === parsedId)
+      product.variants.find((variant) => variant.id === requestedVariantId)
       ?? product.variants.find((variant) => variant.is_active && (variant.available_quantity ?? 0) > 0)
       ?? product.variants.find((variant) => variant.is_active)
       ?? product.variants[0]
     )
-  }, [parsedId, product])
+  }, [requestedVariantId, product])
+
+  useEffect(() => { setSelectedImage(0) }, [selectedVariant?.id])
 
   const commerceProductId = product?.id ?? parsedId
   const commerceVariantId = selectedVariant?.id
@@ -339,8 +342,6 @@ function ProductDetailPage() {
       quantity,
       otcScreening,
     )
-    setCartMessage('Added to cart.')
-    window.setTimeout(() => setCartMessage(''), 1500)
   }
 
   const handleToggleWishlist = () => {
@@ -438,7 +439,7 @@ function ProductDetailPage() {
         <div className="pdp__main">
           <div className="pdp__gallery">
             <div className="pdp__main-image">
-              <ImageWithFallback src={imageGallery[selectedImage] ?? product.image ?? ''} alt={product.name} />
+              <ImageWithFallback key={imageGallery[selectedImage]} src={imageGallery[selectedImage] ?? product.image ?? ''} alt={product.name} />
             </div>
             <div className="pdp__thumbnails">
               {imageGallery.map((image, index) => (
@@ -691,7 +692,7 @@ function ProductDetailPage() {
               {selectedVariant?.contraindications && <><h4>When this medicine may be unsuitable</h4><p>{selectedVariant.contraindications}</p></>}
               {selectedVariant?.side_effects && <><h4>Possible side effects</h4><p>{selectedVariant.side_effects}</p></>}
               {selectedVariant?.storage_instructions && <><h4>Storage</h4><p>{selectedVariant.storage_instructions}</p></>}
-              {selectedVariant?.pil_source_url && <p><a href={selectedVariant.pil_source_url} target="_blank" rel="noopener noreferrer">Patient information leaflet</a> — {selectedVariant.pil_version}. Reviewed {selectedVariant.pil_reviewed_at?.slice(0,10)}. Ask the pharmacist for advice specific to you.</p>}
+              {selectedVariant?.pil_source_url && <p><a href={selectedVariant.pil_source_url} target="_blank" rel="noopener noreferrer">Patient information leaflet</a>, {selectedVariant.pil_version}. Reviewed {selectedVariant.pil_reviewed_at?.slice(0,10)}. Ask the pharmacist for advice specific to you.</p>}
               {product.warnings && (
                 <>
                   <h4>Warnings</h4>
@@ -716,26 +717,25 @@ function ProductDetailPage() {
             <div className="review__header">
               <strong>{isLoggedIn ? 'Write or update your review' : 'Sign in to review this product'}</strong>
             </div>
-            <div className="review__stars" style={{ marginBottom: '0.75rem' }}>
+            <div className="review-rating" role="group" aria-label="Your rating">
               {[1, 2, 3, 4, 5].map((value) => (
                 <button
                   key={value}
-                  className="pdp__wishlist-btn"
+                  className="review-rating__button"
                   type="button"
                   onClick={() => setReviewRating(value)}
-                  aria-label={`Rate ${value} stars`}
-                  style={{ width: 'auto', height: 'auto', border: 'none', background: 'transparent' }}
+                  aria-label={`Rate ${value} ${value === 1 ? 'star' : 'stars'}`}
+                  aria-pressed={value === reviewRating}
                 >
                   {renderStars(value <= reviewRating ? 1 : 0)[0]}
                 </button>
               ))}
             </div>
-            <textarea aria-label="Your product review"
+            <textarea className="review__input" aria-label="Your product review"
               value={reviewComment}
               onChange={(event) => setReviewComment(event.target.value)}
               placeholder="Share your experience with this product."
-              rows={4}
-              style={{ width: '100%', borderRadius: '16px', padding: '1rem', border: '1px solid #dbe2ea', marginBottom: '0.75rem' }}
+              rows={3}
             />
             {reviewError && <p className="pdp__sku" style={{ color: '#b91c1c' }}>{reviewError}</p>}
             {reviewSuccess && <p className="pdp__sku" style={{ color: '#15803d' }}>{reviewSuccess}</p>}

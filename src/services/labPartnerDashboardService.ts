@@ -1,3 +1,5 @@
+import { mapLabResult, type LabResult } from './labService'
+import type { AdminLaboratoryFacilityApi } from './adminLabPartnerService'
 import { apiFetch } from '../lib/apiFetch'
 import { apiClient } from '../lib/apiClient'
 
@@ -10,6 +12,8 @@ interface ApiLabDocument {
 }
 
 interface ApiLabTechnician {
+  activation_status?: string
+  account_active?: boolean
   id?: number
   user?: number | null
   user_email?: string
@@ -42,10 +46,19 @@ interface ApiLabPartner {
 }
 
 interface ApiLabRequest {
+  result?: Record<string, unknown> | null
+  assigned_technician?: number | null
+  test?: number
+  laboratory?: number | null
+  samples_received_at?: string | null
+  samples_sent_at?: string | null
+  channel?: string
+  result_delivery_method?: string
   id?: number
   reference?: string
   patient_name?: string
   test_name?: string
+  laboratory_name?: string
   status?: string
   requested_at?: string
   technician_name?: string
@@ -133,12 +146,13 @@ export interface CreateLabPartnerFacilityPayload {
 }
 
 export interface LabPartnerTechnician {
+  userId?: number | null
   id: number
   name: string
   email: string
   phone: string
   specialty: string
-  status: 'Active' | 'Pending' | 'Suspended'
+  status: 'Active' | 'Pending' | 'Suspended' | 'Pending activation' | 'Pending setup'
   accountProvisioned: boolean
   note: string
 }
@@ -174,10 +188,19 @@ export interface LabPartnerDashboardData {
   technicians: LabPartnerTechnician[]
   facilities: LabPartnerFacility[]
   recentRequests: Array<{
+    result?: LabResult | null
+    technicianId?: number | null
+    testId?: number
+    laboratoryId?: number | null
+    samplesReceivedAt?: string | null
+    samplesSentAt?: string | null
+    channel?: string
+    resultDelivery?: string
     id: number
     reference: string
     patientName: string
     testName: string
+    laboratoryName?: string
     technicianName: string
     status: string
     requestedAt: string
@@ -206,6 +229,10 @@ const getAuthHeaders = (): Record<string, string> => {
 const extractFieldErrors = (payload: unknown) => {
   if (!payload || typeof payload !== 'object') return {}
   const asRecord = payload as Record<string, unknown>
+  if (asRecord.error && typeof asRecord.error === 'object') {
+    const details = (asRecord.error as { details?: { errors?: unknown } }).details
+    return extractFieldErrors(details?.errors ?? details)
+  }
   return Object.entries(asRecord).reduce<Record<string, string>>((acc, [key, value]) => {
     if (key === 'detail' || key === 'message') return acc
     if (Array.isArray(value) && value.length > 0) acc[key] = String(value[0])
@@ -217,6 +244,10 @@ const extractFieldErrors = (payload: unknown) => {
 const extractMessage = (payload: unknown, fallback: string) => {
   if (!payload || typeof payload !== 'object') return fallback
   const asRecord = payload as Record<string, unknown>
+  if (asRecord.error && typeof asRecord.error === 'object') {
+    const message = (asRecord.error as { message?: unknown }).message
+    if (typeof message === 'string') return message
+  }
   if (typeof asRecord.detail === 'string') return asRecord.detail
   if (typeof asRecord.message === 'string') return asRecord.message
   return fallback
@@ -224,7 +255,12 @@ const extractMessage = (payload: unknown, fallback: string) => {
 
 const handleResponse = async <T,>(response: Response): Promise<T> => {
   const payload = await response.json().catch(() => null)
-  if (response.ok) return payload as T
+  if (response.ok) {
+    if (payload && typeof payload === 'object' && 'success' in payload && 'data' in payload) {
+      return payload.data as T
+    }
+    return payload as T
+  }
   throw new LabPartnerDashboardError(extractMessage(payload, 'Request failed.'), extractFieldErrors(payload))
 }
 
@@ -242,7 +278,7 @@ const formatDate = (value?: string) => {
   return date.toLocaleDateString('en-KE', { year: 'numeric', month: 'short', day: 'numeric' })
 }
 
-const mapFacility = (facility: ApiLaboratoryFacility): LabPartnerFacility => ({
+export const mapPartnerFacility = (facility: ApiLaboratoryFacility): LabPartnerFacility => ({
   id: Number(facility.id ?? 0),
   reference: facility.reference || '',
   name: facility.name || 'Unnamed laboratory',
@@ -309,21 +345,26 @@ const mapDashboard = (payload: { partner?: ApiLabPartner; facilities?: ApiLabora
     },
     technicians: techniciansRaw.map((tech) => ({
       id: Number(tech.id ?? 0),
+      userId: tech.user ? Number(tech.user) : null,
       name: tech.name || 'Unnamed technician',
       email: tech.email || tech.user_email || '',
       phone: tech.phone || '',
       specialty: tech.specialty || '',
-      status: toStatus(tech.status),
+      status: tech.status === 'suspended' ? 'Suspended' : tech.activation_status === 'pending_activation' ? 'Pending activation' : tech.activation_status === 'pending_setup' ? 'Pending setup' : tech.account_active ? toStatus(tech.status) : 'Pending activation',
       accountProvisioned: Boolean(tech.user || tech.user_email),
       note: tech.status_note || tech.rejection_note || '',
     })),
-    facilities: Array.isArray(payload.facilities) ? payload.facilities.map(mapFacility) : [],
+    facilities: Array.isArray(payload.facilities) ? payload.facilities.map(mapPartnerFacility) : [],
     recentRequests: Array.isArray(payload.recent_requests)
       ? payload.recent_requests.map((item) => ({
           id: Number(item.id ?? 0),
           reference: item.reference || '',
           patientName: item.patient_name || '-',
           testName: item.test_name || '-',
+          laboratoryName: item.laboratory_name || '',
+          testId: item.test, laboratoryId: item.laboratory, samplesSentAt: item.samples_sent_at, samplesReceivedAt: item.samples_received_at, channel: item.channel, resultDelivery: item.result_delivery_method,
+          technicianId: item.assigned_technician,
+          result: item.result ? mapLabResult(item.result) : null,
           technicianName: item.technician_name || 'Unassigned',
           status: item.status || '-',
           requestedAt: formatDate(item.requested_at),
@@ -336,14 +377,31 @@ export const labPartnerDashboardService = {
   async getDashboard() {
     const response = await apiFetch(`${API_BASE_URL}/lab/partner/dashboard/`, { headers: { ...getAuthHeaders() } })
     const payload = await handleResponse<{ partner?: ApiLabPartner; facilities?: ApiLaboratoryFacility[]; stats?: Record<string, number>; recent_requests?: ApiLabRequest[] }>(response)
+    if (!payload?.partner?.id) {
+      throw new LabPartnerDashboardError('The partner dashboard response is incomplete. Please refresh or contact support.')
+    }
     return mapDashboard(payload)
   },
 
-  async addFacility(payload: CreateLabPartnerFacilityPayload) {
+  async createFacilityTest(id: number, payload: { name: string; category: string; price: number; turnaround: string; sample_type: string; description: string }) {
+    const response = await apiFetch(`${API_BASE_URL}/lab/partner/facilities/${id}/tests/`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', ...getAuthHeaders() }, body: JSON.stringify(payload),
+    })
+    return handleResponse<AdminLaboratoryFacilityApi>(response)
+  },
+
+  async addFacility(payload: CreateLabPartnerFacilityPayload, document?: File) {
+    const form = document ? new FormData() : null
+    if (form && document) {
+      Object.entries(payload).forEach(([key, value]) => {
+        if (value !== undefined && value !== null) form.append(key, typeof value === 'object' ? JSON.stringify(value) : String(value))
+      })
+      form.append('registration_document', document)
+    }
     const response = await apiFetch(`${API_BASE_URL}/lab/partner/facilities/`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
-      body: JSON.stringify(payload),
+      headers: { ...(form ? {} : { 'Content-Type': 'application/json' }), ...getAuthHeaders() },
+      body: form ?? JSON.stringify(payload),
     })
     return handleResponse<ApiLaboratoryFacility>(response)
   },
@@ -369,7 +427,7 @@ export const labPartnerDashboardService = {
     return handleResponse(response)
   },
 
-  async addTechnician(payload: { name: string; email: string; phone?: string; specialty?: string }) {
+  async addTechnician(payload: { name: string; email: string; phone?: string; specialty?: string; laboratory?: number }) {
     const response = await apiFetch(`${API_BASE_URL}/lab/partner/technicians/`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
