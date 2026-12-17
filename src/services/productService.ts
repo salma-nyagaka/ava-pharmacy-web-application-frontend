@@ -458,8 +458,10 @@ export async function fetchBrandBySlug(slug: string): Promise<PublicBrand | null
   }
 }
 
-export async function fetchFeaturedProducts(): Promise<Product[]> {
-  const res = await apiClient.get('/products/featured/', { params: { page_size: 12 } })
+export async function fetchFeaturedProducts(collection?: 'home_top_rated'): Promise<Product[]> {
+  const res = await apiClient.get('/products/featured/', {
+    params: { page_size: collection ? 8 : 12, ...(collection ? { collection } : {}) },
+  })
   const payload = res.data?.data ?? res.data
   if (Array.isArray(payload)) return payload.map(normalizeProduct)
   if (Array.isArray(payload?.results)) return payload.results.map(normalizeProduct)

@@ -11,7 +11,7 @@ const fields = [
   ['authenticity_method', 'How authenticity was checked', 'text', 'How you checked, e.g. contacted the clinic'],
   ['authenticity_evidence', 'Supporting verification evidence', 'text', 'Notes or reference supporting your check'],
   ['original_receipt_reference', 'Original receipt reference (when received)', 'text', 'Reference for the received original'],
-  ['original_received_at', 'Original received at', 'datetime-local', 'When the original was received'],
+  ['original_received_at', 'Original paper prescription received on', 'datetime-local', 'Date and time the pharmacy received the original paper prescription. Leave blank until it is received.'],
 ] as const
 
 export type PrescriptionVerificationHandle = { saveForApproval: () => Promise<boolean> }

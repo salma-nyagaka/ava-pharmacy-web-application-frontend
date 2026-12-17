@@ -281,6 +281,21 @@
   margin-bottom: 1.25rem;
 }
 
+.od-items--scrollable,
+.od-activity-list {
+  max-height: min(26rem, 60dvh);
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
+  padding-right: 0.375rem;
+}
+
+.od-items--scrollable > .od-item {
+  flex-shrink: 0;
+}
+
 .od-item {
   display: flex;
   align-items: center;
@@ -435,6 +450,7 @@
 
 .od-activity-item {
   display: flex;
+  flex-shrink: 0;
   justify-content: space-between;
   align-items: flex-start;
   gap: 1rem;
@@ -451,6 +467,11 @@
 .od-activity-item--current {
   background: rgba(99, 102, 241, 0.06);
   border-color: rgba(99, 102, 241, 0.2);
+}
+
+.od-activity-item__copy {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .od-activity-item__copy strong {

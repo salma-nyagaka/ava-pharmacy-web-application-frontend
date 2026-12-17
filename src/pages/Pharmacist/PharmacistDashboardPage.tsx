@@ -141,14 +141,6 @@ function orderCustomerPhone(order: AdminOrder) {
   return order.shipping_phone || order.customer_phone || 'Phone not provided'
 }
 
-function formatOrderItemsPreview(order: AdminOrder) {
-  const names = order.items.map((item) => item.product_name).filter(Boolean)
-  if (names.length === 0) return 'No item details available'
-  if (names.length === 1) return names[0]
-  if (names.length === 2) return `${names[0]}, ${names[1]}`
-  return `${names[0]}, ${names[1]} +${names.length - 2} more`
-}
-
 function orderPrescriptionReferences(order: AdminOrder) {
   return Array.from(new Set(order.items.map((item) => item.prescription_id).filter(Boolean) as string[]))
 }
@@ -158,17 +150,6 @@ function formatOrderPrescriptionReferences(order: AdminOrder) {
   if (references.length === 0) return ''
   if (references.length === 1) return references[0]
   return `${references[0]} +${references.length - 1} more`
-}
-
-function formatOrderLineItems(order: AdminOrder) {
-  if (order.items.length === 0) return 'No item details available'
-  return order.items
-    .slice(0, 3)
-    .map((item) => {
-      const unitText = Number(item.quantity) > 1 ? ` @ ${formatCurrency(item.unit_price)}` : ''
-      return `${item.quantity}x ${item.product_name} - ${formatCurrency(item.subtotal)}${unitText}`
-    })
-    .join(' · ')
 }
 
 function nextOrderStatus(order: AdminOrder) {
@@ -1071,7 +1052,6 @@ function PharmacistDashboardPage() {
                                 <span className="pharm-cell-muted">
                                   {order.items.length} item{order.items.length === 1 ? '' : 's'}
                                 </span>
-                                <span className="pharm-order-items-preview">{formatOrderItemsPreview(order)}</span>
                               </div>
                             </td>
                             <td>
@@ -1082,10 +1062,22 @@ function PharmacistDashboardPage() {
                               </div>
                             </td>
                             <td>
-                              <div className="pharm-cell-stack pharm-cell-stack--items">
-                                <span>{formatOrderLineItems(order)}</span>
-                                {order.items.length > 3 && <span className="pharm-cell-muted">+{order.items.length - 3} more line{order.items.length - 3 === 1 ? '' : 's'}</span>}
-                              </div>
+                              {order.items.length > 0 ? (
+                                <ul className="pharm-order-items-list" role="list" aria-label={`Items in order ${order.order_number}`}>
+                                  {order.items.map((item) => (
+                                    <li key={item.id}>
+                                      <span className="pharm-order-items-list__quantity" aria-label={`Quantity: ${item.quantity}`}>{item.quantity}×</span>
+                                      <div>
+                                        <span className="pharm-order-items-list__name">{item.product_name || 'Unnamed product'}</span>
+                                        <span className="pharm-order-items-list__price">
+                                          {formatCurrency(item.subtotal)}
+                                          {Number(item.quantity) > 1 && ` · ${formatCurrency(item.unit_price)} each`}
+                                        </span>
+                                      </div>
+                                    </li>
+                                  ))}
+                                </ul>
+                              ) : <span className="pharm-cell-muted">No item details available</span>}
                             </td>
                             <td><strong className="pharm-table__primary">{formatCurrency(order.total)}</strong></td>
                             <td><span className={`admin-status status--${order.status}`}>{ORDER_STATUS_LABELS[order.status] ?? order.status}</span></td>
@@ -1359,37 +1351,40 @@ function PharmacistDashboardPage() {
                     <div className="px-manual-items">
                       <p className="px-selected-variants-title">Selected catalog variants</p>
                       {manualItems.map(({ variant, qty, dose, frequency, duration, ...directions }) => (
-                        <div key={`${variant.id}:${variant.selected_inventory_id || ''}`} className="px-manual-item">
+                        <div key={`${variant.id}:${variant.selected_inventory_id || ''}`} className="px-item px-item--selectable px-manual-item">
+                          <span className="px-manual-item__selected" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="m3 8 3 3 7-7" /></svg></span>
                           <div className="px-item__info">
-                            <p className="px-item__name">{variant.display_name} · Branch: {variant.branch_names?.join(', ') || 'No branch stock'}</p>
+                            <div className="px-manual-item__header">
+                              <p className="px-item__name">{variant.product_name || variant.display_name}</p>
+                              <div className="px-manual-item__controls">
+                                <label className="px-manual-item__quantity">Qty
+                                  <input aria-label="Dispensing quantity"
+                                    type="number"
+                                    className="px-manual-item__qty"
+                                    value={qty}
+                                    min={1}
+                                    max={variant.available_quantity || undefined}
+                                    onChange={(e) => updateManualQty(variant.selected_inventory_id, parseInt(e.target.value) || 1)}
+                                  />
+                                </label>
+                                <button className="px-manual-item__remove" type="button" onClick={() => removeManualItem(variant.selected_inventory_id)} aria-label={`Remove ${variant.product_name || variant.display_name}`}>×</button>
+                              </div>
+                            </div>
                             <p className="px-item__meta">{variant.brand_name || 'Ava Pharmacy'} · KSh {Number(variant.price || 0).toLocaleString()}</p>
-                            <p className="px-item__variant">
-                              {variant.variant_name || 'Selected variant'}{variant.sku ? ` · SKU ${variant.sku}` : ''}
-                            </p>
                             <MedicationInstructionsFields value={directions} onChange={patch => setManualItems(current => current.map(entry => entry.variant.selected_inventory_id === variant.selected_inventory_id ? { ...entry, ...patch } : entry))} />
-                            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
+                            <div className="px-manual-item__dosing">
                               {(['dose', 'frequency', 'duration'] as const).map((field) => (
-                                <label key={field} style={{ fontSize: 12 }}>
+                                <label key={field}>
                                   {field[0].toUpperCase() + field.slice(1)}
                                   <input aria-label={`${variant.sku} ${field}`} value={{ dose, frequency, duration }[field] || ''}
                                     onChange={(event) => setManualItems((current) => current.map((entry) =>
-                                      entry.variant.selected_inventory_id === variant.selected_inventory_id ? { ...entry, [field]: event.target.value } : entry))}
-                                    style={{ display: 'block', maxWidth: 150 }} />
+                                      entry.variant.selected_inventory_id === variant.selected_inventory_id ? { ...entry, [field]: event.target.value } : entry))} />
                                 </label>
                               ))}
                             </div>
-                          </div>
-                          <div className="px-manual-item__controls">
-                            <label className="px-manual-item__qty-label">Qty</label>
-                            <input aria-label="Dispensing quantity"
-                              type="number"
-                              className="px-manual-item__qty"
-                              value={qty}
-                              min={1}
-                              max={variant.available_quantity || undefined}
-                              onChange={(e) => updateManualQty(variant.selected_inventory_id, parseInt(e.target.value) || 1)}
-                            />
-                            <button className="px-manual-item__remove" type="button" onClick={() => removeManualItem(variant.selected_inventory_id)} aria-label="Remove">×</button>
+                            <p className="px-item__variant">
+                              Branch: {variant.branch_names?.join(', ') || 'No branch stock'} · {variant.variant_name && variant.variant_name !== variant.product_name ? `${variant.variant_name} · ` : ''}{variant.sku ? `SKU ${variant.sku}` : 'Selected variant'}
+                            </p>
                           </div>
                         </div>
                       ))}

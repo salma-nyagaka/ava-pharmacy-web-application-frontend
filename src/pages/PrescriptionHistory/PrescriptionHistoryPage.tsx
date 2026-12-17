@@ -12,7 +12,7 @@ import '../../styles/pages/PrescriptionHistoryPage.css'
 
 const PAGE_SIZE = 8
 
-function PrescriptionDetailIcon({ name }: { name: 'prescription' | 'medicine' | 'file' | 'information' | 'clock' | 'check' | 'attention' | 'close' }) {
+function PrescriptionDetailIcon({ name }: { name: 'prescription' | 'medicine' | 'file' | 'information' | 'clock' | 'check' | 'attention' | 'close' | 'upload' | 'arrow' }) {
   const paths = {
     prescription: <><path d="M9 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-3" /><rect x="9" y="2" width="6" height="4" rx="1" /><path d="M9 12h6M12 9v6M9 18h6" /></>,
     medicine: <><path d="m10 4-6 6a5.7 5.7 0 0 0 8 8l6-6a5.7 5.7 0 0 0-8-8Z" /><path d="m7 7 8 8" /></>,
@@ -22,6 +22,8 @@ function PrescriptionDetailIcon({ name }: { name: 'prescription' | 'medicine' | 
     check: <><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></>,
     attention: <><path d="m10.3 4-8 14a2 2 0 0 0 1.7 3h16a2 2 0 0 0 1.7-3l-8-14a2 2 0 0 0-3.4 0Z" /><path d="M12 9v4M12 17h.01" /></>,
     close: <path d="m6 6 12 12M6 18 18 6" />,
+    upload: <><path d="M12 16V3m-5 5 5-5 5 5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" /></>,
+    arrow: <path d="M5 12h14m-5-5 5 5-5 5" />,
   }
   return <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{paths[name]}</svg>
 }
@@ -259,16 +261,24 @@ function PrescriptionHistoryPage() {
 
   const targetMatches = (rx: PrescriptionRecord) => Boolean(targetPrescription) && (String(rx.backendId) === targetPrescription || rx.id === targetPrescription)
   const activeUpdate = activeRx ? prescriptionUpdate(activeRx) : null
+  const hasPrescriptionInformation = Boolean(activeRx && (activeRx.notes || (activeRx.doctor && activeRx.doctor !== 'Doctor not specified')))
+  const hasPrescriptionSidebar = Boolean(activeRx && (activeRx.files.length > 0 || hasPrescriptionInformation))
 
   return (
     <div className="rx-page">
       <header className="rx-header">
-        <h1>My prescriptions</h1>
-        <Link className="btn btn--primary" to="/prescriptions">Upload a prescription</Link>
+        <div className="rx-header__intro">
+          <span className="rx-header__icon"><PrescriptionDetailIcon name="prescription" /></span>
+          <div>
+            <h1>My prescriptions</h1>
+            <p>Manage your medicines and follow updates from your pharmacist.</p>
+          </div>
+        </div>
+        <Link className="btn btn--primary" to="/prescriptions"><PrescriptionDetailIcon name="upload" />Upload a prescription</Link>
       </header>
 
       {!activeRx && message && <p className="rx-feedback" role="status">{message}</p>}
-      {isLoading && <p className="rx-empty" role="status">Loading your prescriptions…</p>}
+      {isLoading && <div className="rx-empty" role="status"><span className="rx-empty__icon"><PrescriptionDetailIcon name="clock" /></span><p>Loading your prescriptions…</p></div>}
       {!isLoading && loadError && (
         <div className="rx-empty" role="alert">
           <p>{loadError}</p>
@@ -277,37 +287,50 @@ function PrescriptionHistoryPage() {
       )}
       {!isLoading && !loadError && pagedPrescriptions.length === 0 && (
         <div className="rx-empty">
+          <span className="rx-empty__icon"><PrescriptionDetailIcon name="prescription" /></span>
           <h2>No prescriptions yet</h2>
-          <p>Upload a prescription to get started.</p>
+          <p>Your prescriptions and pharmacy updates will appear here after your first upload.</p>
         </div>
       )}
 
-      {!isLoading && !loadError && (
-        <div className="rx-list">
+      {!isLoading && !loadError && pagedPrescriptions.length > 0 && (
+        <section className="rx-history" aria-labelledby="rx-history-heading">
+          <div className="rx-history__heading">
+            <h2 id="rx-history-heading">Prescription history <span>{prescriptions.length}</span></h2>
+            <span>Updates from your pharmacy</span>
+          </div>
+          <div className="rx-list">
           {pagedPrescriptions.map((rx) => {
             const update = prescriptionUpdate(rx)
             const canOrder = hasUnpaidApprovedItems(rx)
             return (
-              <article key={rx.id} className={`rx-card ${targetMatches(rx) ? 'rx-card--target' : ''}`} ref={(node) => { cardRefs.current[rx.id] = node }} aria-labelledby={`rx-title-${rx.id}`}>
-                <div className="rx-card__summary">
-                  <h2 id={`rx-title-${rx.id}`}>{prescriptionTitle(rx)}</h2>
-                  <p className="rx-card__date"><time dateTime={rx.submitted}>{formatPrescriptionDate(rx.submitted)}</time></p>
+              <article key={rx.id} className={`rx-card${rx.status === 'Clarification' ? ' rx-card--reply' : ''}${targetMatches(rx) ? ' rx-card--target' : ''}`} ref={(node) => { cardRefs.current[rx.id] = node }} aria-labelledby={`rx-title-${rx.id}`}>
+                <div className="rx-card__main">
+                  <span className="rx-card__icon"><PrescriptionDetailIcon name="prescription" /></span>
+                  <div className="rx-card__summary">
+                    <div className="rx-card__meta"><span className="rx-card__reference">{rx.id}</span><time dateTime={rx.submitted}>{formatPrescriptionDate(rx.submitted)}</time></div>
+                    <h3 id={`rx-title-${rx.id}`}>{prescriptionTitle(rx)}</h3>
+                  </div>
                 </div>
-                <span className={`rx-status rx-status--${update.tone}`}>{update.label}</span>
-                <div className="rx-card__actions">
-                  <button className={`btn ${rx.status === 'Clarification' ? 'btn--primary' : 'btn--outline'}`} type="button" onClick={() => { setMessage(''); setActiveRx(rx) }} aria-label={`${rx.status === 'Clarification' ? 'Reply for' : 'View details for'} ${rx.id}`}>
-                    {rx.status === 'Clarification' ? 'Reply' : 'Details'}
-                  </button>
-                  {canOrder && (
-                    <button className="btn btn--primary" type="button" disabled={isBusy} onClick={() => void handleAddApprovedPrescription(rx, true)}>
-                      {isAddingPrescriptionId === rx.id ? 'Adding…' : 'Order medicines'}
+                <div className="rx-card__aside">
+                  <span className={`rx-status rx-status--${update.tone}`}><PrescriptionDetailIcon name={update.tone === 'success' ? 'check' : update.tone === 'attention' ? 'attention' : 'clock'} />{update.label}</span>
+                  <div className="rx-card__actions">
+                    <button className={`btn ${rx.status === 'Clarification' ? 'btn--primary' : 'btn--outline'}`} type="button" onClick={() => { setMessage(''); setActiveRx(rx) }} aria-label={`${rx.status === 'Clarification' ? 'Reply for' : 'View details for'} ${rx.id}`}>
+                      {rx.status === 'Clarification' ? 'Reply' : 'View details'}<PrescriptionDetailIcon name="arrow" />
                     </button>
-                  )}
+                    {canOrder && (
+                      <button className="btn btn--primary" type="button" disabled={isBusy} onClick={() => void handleAddApprovedPrescription(rx, true)}>
+                        {isAddingPrescriptionId === rx.id ? 'Adding…' : 'Order medicines'}
+                      </button>
+                    )}
+                  </div>
                 </div>
+                <p className={`rx-card__note rx-card__note--${update.tone}`}><PrescriptionDetailIcon name={update.tone === 'attention' ? 'attention' : 'information'} />{update.help}</p>
               </article>
             )
           })}
-        </div>
+          </div>
+        </section>
       )}
 
       {!isLoading && !loadError && prescriptions.length > PAGE_SIZE && (
@@ -341,58 +364,60 @@ function PrescriptionHistoryPage() {
               </div>
               {message && <p className="rx-feedback" role="status">{message}</p>}
               {renderClarificationPanel(activeRx)}
-              <div className={`rx-detail-grid${activeRx.files.length === 0 ? ' rx-detail-grid--single' : ''}`}>
-              <div className="rx-detail-column">
-              <section className="rx-detail-section" aria-labelledby="rx-medicines-heading">
-                <div className="rx-section-heading"><h3 id="rx-medicines-heading"><PrescriptionDetailIcon name="medicine" />Your medicines</h3><span className="rx-section-count">{activeRx.items.length}</span></div>
-                {activeRx.items.length === 0 ? <p>Your pharmacist will add medicine details after checking your prescription.</p> : (
-                  <ul className="rx-medicines">
-                    {activeRx.items.map((item, index) => (
-                      <li key={`${item.backendId || item.name}-${index}`}>
-                        <div className="rx-medicine-details">
-                          <h4>{item.name === 'Pending pharmacist review' ? 'Medicine details are being checked' : item.productName || item.name}</h4>
-                          {medicineDetails(item).length > 0 && <dl className="rx-medicine-facts">{medicineDetails(item).map((detail) => <div key={detail.label}><dt>{detail.label}</dt><dd>{detail.value}</dd></div>)}</dl>}
-                          {item.administrationRoute && <p>How to take it: {item.administrationRoute}</p>}
-                          {item.instructions && <p>{item.instructions}</p>}
-                          {item.isRefill && item.refillInterval && <p>Refill reminder every {item.refillInterval} {item.refillUnit}</p>}
+              <div className={`rx-detail-grid${hasPrescriptionSidebar ? '' : ' rx-detail-grid--single'}`}>
+                <section className="rx-detail-section" aria-labelledby="rx-medicines-heading">
+                  <div className="rx-section-heading"><h3 id="rx-medicines-heading"><PrescriptionDetailIcon name="medicine" />Your medicines</h3><span className="rx-section-count">{activeRx.items.length}</span></div>
+                  {activeRx.items.length === 0 ? <p>Your pharmacist will add medicine details after checking your prescription.</p> : (
+                    <ul className="rx-medicines">
+                      {activeRx.items.map((item, index) => (
+                        <li key={`${item.backendId || item.name}-${index}`}>
+                          <div className="rx-medicine-details">
+                            <div className="rx-medicine-title"><span className="rx-medicine-number" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span><h4>{item.name === 'Pending pharmacist review' ? 'Medicine details are being checked' : item.productName || item.name}</h4></div>
+                            {medicineDetails(item).length > 0 && <dl className="rx-medicine-facts">{medicineDetails(item).map((detail) => <div key={detail.label}><dt>{detail.label}</dt><dd>{detail.value}</dd></div>)}</dl>}
+                            {item.administrationRoute && <p>How to take it: {item.administrationRoute}</p>}
+                            {item.instructions && <p>{item.instructions}</p>}
+                            {item.isRefill && item.refillInterval && <p>Refill reminder every {item.refillInterval} {item.refillUnit}</p>}
+                          </div>
+                          <div className="rx-medicine-footer">{item.isPaidFor ? <span className="rx-status rx-status--success"><PrescriptionDetailIcon name="check" />Paid</span> : activeRx.status === 'Approved' && (item.productId || item.variantId) && item.backendId ? (
+                            <button className="btn btn--outline" type="button" disabled={isBusy} onClick={() => void handleAddApprovedItem(activeRx.id, item.backendId, item.productName || item.name)}>
+                              {isAddingItemId === item.backendId ? 'Adding…' : 'Add to cart'}
+                            </button>
+                          ) : <span className="rx-medicine-note"><PrescriptionDetailIcon name={activeRx.status === 'Rejected' || activeRx.status === 'Clarification' ? 'attention' : 'clock'} />{activeRx.status === 'Rejected' ? 'Not approved' : activeRx.status === 'Clarification' ? 'Waiting for your reply' : 'Being checked by the pharmacy'}</span>}</div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+                {hasPrescriptionSidebar && (
+                  <aside className="rx-detail-column" aria-label="Prescription documents and information">
+                    {activeRx.files.length > 0 && (
+                      <section className="rx-detail-section rx-document-section" aria-labelledby="rx-files-heading">
+                        <div className="rx-section-heading"><h3 id="rx-files-heading"><PrescriptionDetailIcon name="file" />Prescription files</h3><span className="rx-section-count">{activeRx.files.length}</span></div>
+                        <div className="rx-files">
+                          {activeRx.files.map((file, index) => {
+                            const fileName = formatFileLabel(file, index)
+                            const extension = fileName.match(/\.([a-z0-9]{2,5})$/i)?.[1].toUpperCase() || 'FILE'
+                            return <a key={`${file}-${index}`} href={resolveMediaUrl(file) || file} target="_blank" rel="noreferrer" title={fileName}>
+                              <span className={`rx-file-icon${extension === 'PDF' ? ' rx-file-icon--pdf' : ''}`} aria-hidden="true"><PrescriptionDetailIcon name="file" /><span>{extension}</span></span>
+                              <span className="rx-file-details"><span className="rx-file-name">{fileName}</span><small>File {index + 1} · {extension === 'FILE' ? 'Document' : extension}</small></span>
+                              <span className="rx-files__hint">View<span className="visually-hidden"> file {index + 1} (opens in a new tab)</span></span>
+                            </a>
+                          })}
                         </div>
-                        <div className="rx-medicine-footer">{item.isPaidFor ? <span className="rx-status rx-status--success"><PrescriptionDetailIcon name="check" />Paid</span> : activeRx.status === 'Approved' && (item.productId || item.variantId) && item.backendId ? (
-                          <button className="btn btn--outline" type="button" disabled={isBusy} onClick={() => void handleAddApprovedItem(activeRx.id, item.backendId, item.productName || item.name)}>
-                            {isAddingItemId === item.backendId ? 'Adding…' : 'Add to cart'}
-                          </button>
-                        ) : <span className="rx-medicine-note"><PrescriptionDetailIcon name={activeRx.status === 'Rejected' || activeRx.status === 'Clarification' ? 'attention' : 'clock'} />{activeRx.status === 'Rejected' ? 'Not approved' : activeRx.status === 'Clarification' ? 'Waiting for your reply' : 'Being checked by the pharmacy'}</span>}</div>
-                      </li>
-                    ))}
-                  </ul>
+                        <p className="rx-files-caption">Files open in a new tab.</p>
+                      </section>
+                    )}
+                    {hasPrescriptionInformation && (
+                      <section className="rx-detail-section" aria-labelledby="rx-information-heading">
+                        <div className="rx-section-heading"><h3 id="rx-information-heading"><PrescriptionDetailIcon name="information" />Prescription information</h3></div>
+                        <div className="rx-prescription-information">
+                          {activeRx.doctor && activeRx.doctor !== 'Doctor not specified' && <dl><div><dt>Prescribing doctor</dt><dd>{activeRx.doctor}</dd></div></dl>}
+                          {activeRx.notes && <div className="rx-prescription-notes"><span>Additional notes</span><p className="rx-note">{activeRx.notes}</p></div>}
+                        </div>
+                      </section>
+                    )}
+                  </aside>
                 )}
-              </section>
-              {(activeRx.notes || (activeRx.doctor && activeRx.doctor !== 'Doctor not specified')) && (
-                <section className="rx-detail-section" aria-labelledby="rx-information-heading">
-                  <div className="rx-section-heading"><h3 id="rx-information-heading"><PrescriptionDetailIcon name="information" />Prescription information</h3></div>
-                  <div className="rx-prescription-information">
-                    {activeRx.doctor && activeRx.doctor !== 'Doctor not specified' && <dl><div><dt>Prescribing doctor</dt><dd>{activeRx.doctor}</dd></div></dl>}
-                    {activeRx.notes && <div className="rx-prescription-notes"><span>Additional notes</span><p className="rx-note">{activeRx.notes}</p></div>}
-                  </div>
-                </section>
-              )}
-              </div>
-              {activeRx.files.length > 0 && (
-                <section className="rx-detail-section rx-document-section" aria-labelledby="rx-files-heading">
-                  <div className="rx-section-heading"><h3 id="rx-files-heading"><PrescriptionDetailIcon name="file" />Prescription files</h3><span className="rx-section-count">{activeRx.files.length}</span></div>
-                  <div className="rx-files">
-                    {activeRx.files.map((file, index) => {
-                      const fileName = formatFileLabel(file, index)
-                      const extension = fileName.match(/\.([a-z0-9]{2,5})$/i)?.[1].toUpperCase() || 'FILE'
-                      return <a key={`${file}-${index}`} href={resolveMediaUrl(file) || file} target="_blank" rel="noreferrer" title={fileName}>
-                        <span className={`rx-file-icon${extension === 'PDF' ? ' rx-file-icon--pdf' : ''}`} aria-hidden="true"><PrescriptionDetailIcon name="file" /><span>{extension}</span></span>
-                        <span className="rx-file-details"><span className="rx-file-name">{fileName}</span><small>File {index + 1} · {extension === 'FILE' ? 'Document' : extension}</small></span>
-                        <span className="rx-files__hint">View<span className="visually-hidden"> file {index + 1} (opens in a new tab)</span></span>
-                      </a>
-                    })}
-                  </div>
-                  <p className="rx-files-caption">Files open in a new tab.</p>
-                </section>
-              )}
               </div>
             </div>
             {hasUnpaidApprovedItems(activeRx) && (

@@ -286,7 +286,7 @@ function OrderDetailsLivePage({ backTo = '/admin/orders' }: { backTo?: string })
               <p className="od-card__title">Order Items</p>
               <span className="od-card__meta">{itemCount} {itemCount === 1 ? 'unit' : 'units'} · {order.items.length} {order.items.length === 1 ? 'product' : 'products'}</span>
             </div>
-            <div className="od-items">
+            <div className="od-items od-items--scrollable" tabIndex={0} role="region" aria-label="Order items">
               {order.items.map((item) => (
                 <div key={item.id} className="od-item">
                   
@@ -310,7 +310,7 @@ function OrderDetailsLivePage({ backTo = '/admin/orders' }: { backTo?: string })
               <p className="od-card__title">Fulfilment Activity</p>
               <span className="od-card__meta">{timelineEntries.length} updates</span>
             </summary>
-            <div className="od-activity-list">
+            <div className="od-activity-list" tabIndex={0} role="region" aria-label="Fulfilment activity updates">
               {timelineEntries.map((entry) => (
                 <div key={entry.id} className={`od-activity-item od-activity-item--${entry.tone}`}>
                   <div className="od-activity-item__copy">

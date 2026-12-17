@@ -229,12 +229,49 @@
   color: #0f172a;
 }
 
-.pharm-order-items-preview {
-  display: block;
-  max-width: 28ch;
-  font-size: 0.76rem;
-  color: #475569;
+.pharm-order-items-list {
+  display: grid;
+  gap: 8px;
+  min-width: 240px;
+  max-width: 310px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pharm-order-items-list > li {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
   line-height: 1.45;
+}
+
+.pharm-order-items-list > li + li {
+  padding-top: 8px;
+  border-top: 1px solid #e2e8f0;
+}
+
+.pharm-order-items-list__quantity {
+  color: #334155;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.pharm-order-items-list__name {
+  display: block;
+  color: #334155;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.pharm-order-items-list__price {
+  display: block;
+  margin-top: 3px;
+  color: #64748b;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
 .pharm-row-actions {
@@ -1046,13 +1083,30 @@
 
 .px-manual-item {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 0.75rem;
   padding: 0.6rem 0.75rem;
   background: #f0f9ff;
   border: 1px solid #bae6fd;
   border-radius: 8px;
+  cursor: default;
 }
+
+.px-manual-item__selected {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 17px;
+  height: 17px;
+  margin-top: .125rem;
+  border-radius: 4px;
+  background: #4338ca;
+  color: #fff;
+}
+
+.px-manual-item__selected svg { width: 14px; height: 14px; }
+.px-manual-item__header { display: flex; align-items: flex-start; justify-content: space-between; gap: .75rem; }
+.px-manual-item__header .px-item__name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 
 .px-manual-item__controls {
   display: flex;
@@ -1061,9 +1115,15 @@
   flex-shrink: 0;
 }
 
-.px-manual-item__qty-label {
-  font-size: 0.72rem;
-  color: #64748b;
+.px-manual-item__quantity {
+  display: inline-flex;
+  align-items: center;
+  gap: .375rem;
+  padding: .125rem .375rem;
+  border-radius: 999px;
+  background: #edeafb;
+  color: #e81750;
+  font-size: .75rem;
   font-weight: 600;
 }
 
@@ -1080,6 +1140,10 @@
 .px-manual-item__qty:focus { border-color: #4338ca; }
 
 .px-manual-item__remove {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
   background: none;
   border: none;
   color: #94a3b8;
@@ -1090,6 +1154,10 @@
 }
 
 .px-manual-item__remove:hover { color: #dc2626; }
+
+.px-manual-item__dosing { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .625rem; margin: .5rem 0; }
+.px-manual-item__dosing label { display: grid; gap: .2rem; min-width: 0; color: #475569; font-size: .75rem; font-weight: 600; line-height: 1.35; }
+.px-manual-item__dosing input { width: 100%; min-width: 0; min-height: 32px; padding: .375rem .5rem; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; color: #1e293b; font: inherit; font-weight: 400; }
 
 /* Responsive */
 @media (max-width: 900px) {
@@ -1361,12 +1429,6 @@
   vertical-align: top;
 }
 
-.pharm-cell-stack--items {
-  max-width: 310px;
-  min-width: 240px;
-  line-height: 1.35;
-}
-
 .portal-shell__main .px-stats {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1445,8 +1507,7 @@
   font-size: 0.78rem;
 }
 
-.portal-shell__main .pharm-cell-muted,
-.portal-shell__main .pharm-order-items-preview {
+.portal-shell__main .pharm-cell-muted {
   font-size: 0.68rem;
   line-height: 1.25;
 }
@@ -1583,11 +1644,15 @@
   .px-item--selectable .medication-directions {
     grid-template-columns: minmax(0, 1fr);
   }
+
+  .px-manual-item__header { flex-wrap: wrap; gap: .5rem; }
+  .px-manual-item__header .px-item__name { flex-basis: 100%; }
+  .px-manual-item__controls { margin-left: auto; }
+  .px-manual-item__dosing { grid-template-columns: minmax(0, 1fr); }
 }
 
 .portal-shell__main .px-item-picker-count,
-.portal-shell__main .px-modal__submitted,
-.portal-shell__main .px-manual-item__qty-label {
+.portal-shell__main .px-modal__submitted {
   color: var(--dashboard-text-faint);
 }
 

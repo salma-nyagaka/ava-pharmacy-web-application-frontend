@@ -374,9 +374,16 @@
   flex-shrink: 0;
 }
 
-.cart-item__qty-btn:hover {
+.cart-item__qty-btn:hover:not(:disabled) {
   background: #f1f5f9;
   color: var(--color-primary);
+}
+
+.cart-item__qty-btn:disabled,
+.cart-item__remove:disabled,
+.cart-item__move:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
 .cart-item__qty-val {
